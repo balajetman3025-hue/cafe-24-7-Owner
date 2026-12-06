@@ -117,8 +117,26 @@ export default function App() {
   // Owner Session Lifecycle
   useEffect(() => {
     let active = true;
-    getOwnerSession().then(({ userId, profile: sessionProfile }) => {
+
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const oauthErr =
+        searchParams.get('error_description') ||
+        hashParams.get('error_description') ||
+        searchParams.get('error') ||
+        hashParams.get('error');
+      if (oauthErr) {
+        setErrorBanner(oauthErr);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+
+    getOwnerSession().then(({ userId, profile: sessionProfile, error }) => {
       if (!active) return;
+      if (error) {
+        setErrorBanner(error);
+      }
       setAuthUserId(userId);
       if (sessionProfile) setProfile(sessionProfile);
       if (userId) {
@@ -133,12 +151,14 @@ export default function App() {
       try {
         const supaProfile = await exchangeOwnerSupabaseToken(session.access_token);
         if (!active) return;
+        setErrorBanner(null);
         setAuthUserId(supaProfile.id);
         setProfile(supaProfile);
         loadWorkspace(supaProfile.id);
       } catch (err) {
         if (active) {
           setErrorBanner(err instanceof Error ? err.message : 'Unable to complete sign-in.');
+          setLoading(false);
         }
       }
     });
@@ -444,7 +464,9 @@ export default function App() {
     return (
       <AuthGate
         needsShopOnboarding={needsOnboarding}
+        externalError={errorBanner}
         onAuthenticated={(uid) => {
+          setErrorBanner(null);
           setAuthUserId(uid);
           loadWorkspace(uid);
         }}

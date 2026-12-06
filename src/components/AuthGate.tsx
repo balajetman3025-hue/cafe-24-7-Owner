@@ -6,7 +6,6 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { API_BASE_URL } from '../lib/api';
 import {
-  demoLoginOwner,
   exchangeOwnerSupabaseToken,
   signInOwnerWithPassword,
   signUpOwnerWithPassword,
@@ -41,6 +40,7 @@ interface AuthGateProps {
   onEnterPreview: () => void;
   onAuthenticated: (userId: string) => void;
   needsShopOnboarding?: boolean;
+  externalError?: string | null;
   onCreateShop?: (
     payload: Pick<
       Shop,
@@ -53,6 +53,7 @@ interface AuthGateProps {
 export function AuthGate({
   onAuthenticated,
   needsShopOnboarding = false,
+  externalError = null,
   onCreateShop,
   onSignOut,
 }: AuthGateProps) {
@@ -143,20 +144,6 @@ export function AuthGate({
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoLogin = async (persona: 'shop_ananya' | 'shop_kabir') => {
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setSubmitting(true);
-    try {
-      const profile = await demoLoginOwner(persona);
-      onAuthenticated(profile.id);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Demo sign-in failed.');
     } finally {
       setSubmitting(false);
     }
@@ -261,9 +248,9 @@ export function AuthGate({
                 </p>
               </div>
 
-              {errorMsg && (
+              {(errorMsg || externalError) && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-                  {errorMsg}
+                  {errorMsg || externalError}
                 </div>
               )}
 
@@ -436,9 +423,9 @@ export function AuthGate({
                 <div className="border-t border-[#E4E6EF] w-full" />
               </div>
 
-              {errorMsg && (
+              {(errorMsg || externalError) && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-                  {errorMsg}
+                  {errorMsg || externalError}
                 </div>
               )}
 
@@ -572,37 +559,6 @@ export function AuthGate({
                   </Button>
                 </form>
               )}
-
-              {/* Quick Demo Owner Sign-In */}
-              <div className="pt-3 border-t border-[#E4E6EF] space-y-2">
-                <p className="text-xs font-semibold text-violet-900">Quick Sign In (Shared Storefronts)</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleDemoLogin('shop_ananya')}
-                    className="flex items-center gap-2.5 rounded-xl border border-violet-200 bg-violet-50/50 px-3.5 py-2.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Store className="h-4 w-4 text-violet-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">Ananya Patel</p>
-                      <p className="text-[11px] text-slate-500 truncate">GreenLeaf Fresh Mart</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleDemoLogin('shop_kabir')}
-                    className="flex items-center gap-2.5 rounded-xl border border-violet-200 bg-violet-50/50 px-3.5 py-2.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Store className="h-4 w-4 text-violet-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">Kabir Mehta</p>
-                      <p className="text-[11px] text-slate-500 truncate">Artisan Crust &amp; Dairy</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
             </div>
           )}
         </div>
