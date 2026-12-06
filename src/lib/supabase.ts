@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE_URL, apiRequest, getOwnerToken, setOwnerToken } from './api';
+import { signOutOwnerSupabase, supabaseAuth } from './supabaseAuth';
 import type { Category, Delivery, DeliveryStatus, Order, OrderStatus, Payout, Product, Profile, Shop } from '../types/database';
 
 export const isSupabaseConfigured = true;
@@ -310,7 +311,27 @@ export interface OwnerWorkspacePayload {
   payouts: Payout[];
 }
 
+export async function exchangeOwnerSupabaseToken(accessToken: string): Promise<Profile> {
+  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/supabase', {
+    method: 'POST',
+    body: JSON.stringify({ access_token: accessToken, role: 'shop_owner' }),
+  });
+  setOwnerToken(res.token);
+  return mapProfile(res.user);
+}
+
 export async function getOwnerSession(): Promise<{ userId: string | null; profile: Profile | null }> {
+  try {
+    const { data } = await supabaseAuth.auth.getSession();
+    const supaAccess = data.session?.access_token;
+    if (supaAccess) {
+      const profile = await exchangeOwnerSupabaseToken(supaAccess);
+      return { userId: profile.id, profile };
+    }
+  } catch {
+    // Fall through to stored owner JWT
+  }
+
   const token = getOwnerToken();
   if (!token) {
     return { userId: null, profile: null };
@@ -375,6 +396,7 @@ export async function signOutOwner(): Promise<void> {
   } catch {
     // Ignore logout errors
   }
+  await signOutOwnerSupabase();
   setOwnerToken(null);
 }
 

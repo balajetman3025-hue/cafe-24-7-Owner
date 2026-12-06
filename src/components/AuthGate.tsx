@@ -5,8 +5,37 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { API_BASE_URL } from '../lib/api';
-import { demoLoginOwner, signInOwnerWithPassword, signUpOwnerWithPassword } from '../lib/supabase';
+import {
+  demoLoginOwner,
+  exchangeOwnerSupabaseToken,
+  signInOwnerWithPassword,
+  signUpOwnerWithPassword,
+} from '../lib/supabase';
+import { requestOwnerEmailOtp, signInOwnerWithGoogle, verifyOwnerEmailOtp } from '../lib/supabaseAuth';
 import type { CurrencyCode, Shop } from '../types/database';
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.3 0 6.08-1.09 8.105-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.225 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.02 14.03A7.22 7.22 0 0 1 4.64 12c0-.7.13-1.39.38-2.03V6.83H1.01A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.01 5.17l4.01-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.83c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.83l4.01 3.14C6 7.02 8.75 4.83 12 4.83Z"
+      />
+    </svg>
+  );
+}
 
 interface AuthGateProps {
   onEnterPreview: () => void;
@@ -27,13 +56,16 @@ export function AuthGate({
   onCreateShop,
   onSignOut,
 }: AuthGateProps) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'email_otp' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [emailOtp, setEmailOtp] = useState('');
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [fullName, setFullName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   // Onboarding shop state
   const [shopName, setShopName] = useState('');
@@ -45,9 +77,56 @@ export function AuthGate({
   const [phone, setPhone] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
 
+  const handleGoogleContinue = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSubmitting(true);
+    try {
+      await signInOwnerWithGoogle();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      setSubmitting(false);
+    }
+  };
+
+  const handleSendEmailOtp = async () => {
+    if (!email.trim()) {
+      setErrorMsg('Please enter your owner email address.');
+      return;
+    }
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSubmitting(true);
+    try {
+      await requestOwnerEmailOtp(email);
+      setEmailOtpSent(true);
+      setInfoMsg(`Verification email sent to ${email.trim()}. Enter the 6-digit code or open the email link.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to send verification email.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const accessToken = await verifyOwnerEmailOtp(email, emailOtp);
+      const profile = await exchangeOwnerSupabaseToken(accessToken);
+      onAuthenticated(profile.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid or expired verification code.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setInfoMsg(null);
     setSubmitting(true);
     try {
       if (mode === 'signin') {
@@ -71,6 +150,7 @@ export function AuthGate({
 
   const handleDemoLogin = async (persona: 'shop_ananya' | 'shop_kabir') => {
     setErrorMsg(null);
+    setInfoMsg(null);
     setSubmitting(true);
     try {
       const profile = await demoLoginOwner(persona);
@@ -278,8 +358,8 @@ export function AuthGate({
               </Button>
             </form>
           ) : (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between gap-4">
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <BrandLogo size="md" />
                 <div className="inline-flex rounded-lg border border-[#E4E6EF] bg-[#F3F4F8] p-1">
                   <button
@@ -287,18 +367,33 @@ export function AuthGate({
                     onClick={() => {
                       setMode('signin');
                       setErrorMsg(null);
+                      setInfoMsg(null);
                     }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       mode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
                   >
-                    Sign In
+                    Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('email_otp');
+                      setErrorMsg(null);
+                      setInfoMsg(null);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      mode === 'email_otp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    Email Code
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setMode('signup');
                       setErrorMsg(null);
+                      setInfoMsg(null);
                     }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       mode === 'signup' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
@@ -311,15 +406,175 @@ export function AuthGate({
 
               <div>
                 <h2 className="font-display text-xl font-bold text-slate-900">
-                  {mode === 'signin' ? 'Sign in to Owner Portal' : 'Register your Shop Owner account'}
+                  {mode === 'signin'
+                    ? 'Sign in to Owner Portal'
+                    : mode === 'email_otp'
+                    ? 'Email Verification Sign-In'
+                    : 'Register your Shop Owner account'}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
                   Connected live to <span className="font-mono text-xs">{API_BASE_URL}</span> and shared Supabase PostgreSQL.
                 </p>
               </div>
 
+              {/* Continue with Google */}
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleGoogleContinue}
+                className="w-full flex items-center justify-center gap-3 rounded-xl border border-[#E4E6EF] bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <GoogleIcon />
+                <span>Continue with Google</span>
+              </button>
+
+              <div className="relative flex items-center justify-center">
+                <div className="border-t border-[#E4E6EF] w-full" />
+                <span className="bg-white px-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                  or with email
+                </span>
+                <div className="border-t border-[#E4E6EF] w-full" />
+              </div>
+
+              {errorMsg && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                  {errorMsg}
+                </div>
+              )}
+
+              {infoMsg && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+                  {infoMsg}
+                </div>
+              )}
+
+              {mode === 'email_otp' ? (
+                <form onSubmit={handleVerifyEmailOtp} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="otp-email">Owner Email</Label>
+                    <div className="flex flex-wrap gap-2">
+                      <div className="relative flex-1 min-w-[200px]">
+                        <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                        <Input
+                          id="otp-email"
+                          type="email"
+                          required
+                          className="pl-10"
+                          placeholder="owner@yourshop.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={submitting || !email}
+                        onClick={handleSendEmailOtp}
+                      >
+                        {emailOtpSent ? 'Resend Code' : 'Send Code'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {emailOtpSent && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="otp-code">6-Digit Verification Code</Label>
+                      <Input
+                        id="otp-code"
+                        required
+                        className="font-mono"
+                        placeholder="Enter 6-digit code from your email"
+                        value={emailOtp}
+                        onChange={(e) => setEmailOtp(e.target.value)}
+                      />
+                      <Button type="submit" className="w-full mt-2" disabled={submitting}>
+                        {submitting ? 'Verifying...' : 'Verify Email & Sign In'}
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <form onSubmit={handleAuthSubmit} className="space-y-4">
+                  {mode === 'signup' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="auth-fullname">Owner Full Name</Label>
+                        <div className="relative">
+                          <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                          <Input
+                            id="auth-fullname"
+                            required
+                            className="pl-10"
+                            placeholder="Ananya Patel"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="auth-phone">Mobile Number</Label>
+                        <div className="relative">
+                          <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                          <Input
+                            id="auth-phone"
+                            required
+                            className="pl-10"
+                            placeholder="+91 98450 11223"
+                            value={ownerPhone}
+                            onChange={(e) => setOwnerPhone(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-email">Owner Email</Label>
+                    <div className="relative">
+                      <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                      <Input
+                        id="auth-email"
+                        type="email"
+                        required
+                        className="pl-10"
+                        placeholder="shop@zaplocal.demo"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="auth-password">Password</Label>
+                    <div className="relative">
+                      <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                      <Input
+                        id="auth-password"
+                        type="password"
+                        required
+                        minLength={6}
+                        className="pl-10"
+                        placeholder="••••••••"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <Button type="submit" className="w-full" disabled={submitting}>
+                    {submitting
+                      ? 'Authenticating...'
+                      : mode === 'signin'
+                      ? 'Sign In to Owner Portal'
+                      : 'Create Owner Account'}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </form>
+              )}
+
               {/* Quick Demo Owner Sign-In */}
-              <div className="space-y-2">
+              <div className="pt-3 border-t border-[#E4E6EF] space-y-2">
                 <p className="text-xs font-semibold text-violet-900">Quick Sign In (Shared Storefronts)</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
@@ -348,89 +603,6 @@ export function AuthGate({
                   </button>
                 </div>
               </div>
-
-              {errorMsg && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-                  {errorMsg}
-                </div>
-              )}
-
-              <form onSubmit={handleAuthSubmit} className="space-y-4">
-                {mode === 'signup' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="auth-fullname">Owner Full Name</Label>
-                      <div className="relative">
-                        <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                        <Input
-                          id="auth-fullname"
-                          required
-                          className="pl-10"
-                          placeholder="Ananya Patel"
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="auth-phone">Mobile Number</Label>
-                      <div className="relative">
-                        <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                        <Input
-                          id="auth-phone"
-                          required
-                          className="pl-10"
-                          placeholder="+91 98450 11223"
-                          value={ownerPhone}
-                          onChange={(e) => setOwnerPhone(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-email">Owner Email</Label>
-                  <div className="relative">
-                    <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                    <Input
-                      id="auth-email"
-                      type="email"
-                      required
-                      className="pl-10"
-                      placeholder="shop@zaplocal.demo"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-password">Password</Label>
-                  <div className="relative">
-                    <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                    <Input
-                      id="auth-password"
-                      type="password"
-                      required
-                      minLength={6}
-                      className="pl-10"
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting
-                    ? 'Authenticating...'
-                    : mode === 'signin'
-                    ? 'Sign In to Owner Portal'
-                    : 'Create Owner Account'}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </form>
             </div>
           )}
         </div>

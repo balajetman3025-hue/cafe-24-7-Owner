@@ -41,6 +41,7 @@ import {
   createOwnerShop,
   deleteCategoryInSupabase,
   deleteProductInSupabase,
+  exchangeOwnerSupabaseToken,
   fetchOwnerWorkspace,
   getOwnerSession,
   isSupabaseConfigured,
@@ -51,6 +52,7 @@ import {
   updateShopSettings,
   upsertProductInSupabase,
 } from './lib/supabase';
+import { supabaseAuth } from './lib/supabaseAuth';
 import { CUSTOMER_PORTAL_URL } from './lib/api';
 import type { Category, Order, OrderStatus, Payout, PortalSection, Product, Profile, Shop } from './types/database';
 
@@ -125,8 +127,25 @@ export default function App() {
         setLoading(false);
       }
     });
+
+    const { data: authSub } = supabaseAuth.auth.onAuthStateChange(async (event, session) => {
+      if (!active || event !== 'SIGNED_IN' || !session?.access_token) return;
+      try {
+        const supaProfile = await exchangeOwnerSupabaseToken(session.access_token);
+        if (!active) return;
+        setAuthUserId(supaProfile.id);
+        setProfile(supaProfile);
+        loadWorkspace(supaProfile.id);
+      } catch (err) {
+        if (active) {
+          setErrorBanner(err instanceof Error ? err.message : 'Unable to complete sign-in.');
+        }
+      }
+    });
+
     return () => {
       active = false;
+      authSub.subscription.unsubscribe();
     };
   }, [loadWorkspace]);
 
