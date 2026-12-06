@@ -1,0 +1,8 @@
+{
+  "name": "ZapLocal Owner Portal",
+  "description": "Hyperlocal commerce and instant delivery operations dashboard for ZapLocal shop owners.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
