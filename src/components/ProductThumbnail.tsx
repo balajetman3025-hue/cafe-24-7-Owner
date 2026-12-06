@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
+import { resolveAssetUrl } from '../lib/api';
 import { cn } from '../lib/utils';
 
 interface ProductThumbnailProps {
@@ -9,9 +10,14 @@ interface ProductThumbnailProps {
 }
 
 export function ProductThumbnail({ src, alt, className }: ProductThumbnailProps) {
+  const resolvedSrc = resolveAssetUrl(src);
   const [hasError, setHasError] = useState(false);
 
-  if (!src || hasError) {
+  useEffect(() => {
+    setHasError(false);
+  }, [resolvedSrc]);
+
+  if (!resolvedSrc || hasError) {
     return (
       <div
         className={cn(
@@ -27,7 +33,7 @@ export function ProductThumbnail({ src, alt, className }: ProductThumbnailProps)
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       loading="lazy"

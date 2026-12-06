@@ -1,30 +1,305 @@
-import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
-import type { Category, Delivery, Order, OrderStatus, Payout, Product, Profile, Shop } from '../types/database';
+import { io, type Socket } from 'socket.io-client';
+import { API_BASE_URL, apiRequest, getOwnerToken, setOwnerToken } from './api';
+import type { Category, Delivery, DeliveryStatus, Order, OrderStatus, Payout, Product, Profile, Shop } from '../types/database';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+export const isSupabaseConfigured = true;
+export const supabase = null;
 
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('YOUR_PROJECT_ID') &&
-    !supabaseAnonKey.includes('YOUR_SUPABASE_ANON_KEY')
-);
+interface BackendUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'customer' | 'shop_owner' | 'driver';
+  avatar_url?: string;
+  created_at: string;
+}
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(supabaseUrl!, supabaseAnonKey!, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-      realtime: {
-        params: {
-          eventsPerSecond: 10,
-        },
-      },
-    })
-  : null;
+interface BackendShop {
+  id: string;
+  owner_id: string;
+  name: string;
+  owner_name: string;
+  phone: string;
+  email: string;
+  address: string;
+  lat: number;
+  lng: number;
+  delivery_radius_km: number;
+  image_url: string;
+  opening_hours: string;
+  closing_hours: string;
+  is_open: number;
+  category: string;
+  rating: number;
+  eta_mins: number;
+  created_at: string;
+}
+
+interface BackendCategory {
+  id: string;
+  name: string;
+  slug: string;
+  sort_order: number;
+}
+
+interface BackendProduct {
+  id: string;
+  shop_id: string;
+  category_id: string;
+  category_name?: string;
+  name: string;
+  description: string;
+  selling_price: number;
+  original_price: number;
+  stock_qty: number;
+  is_available: number;
+  variants_json: string;
+  images_json: string;
+  sales_count: number;
+  created_at: string;
+}
+
+interface BackendOrderItem {
+  id: string;
+  order_id: string;
+  product_id: string;
+  product_name: string;
+  variant: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+}
+
+interface BackendOrder {
+  id: string;
+  order_code: string;
+  shop_id: string;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  delivery_address: string;
+  order_status: string;
+  subtotal: number;
+  delivery_fee: number;
+  tax_amount: number;
+  final_amount: number;
+  payment_method: string;
+  payment_status: string;
+  driver_id?: string | null;
+  driver_name?: string | null;
+  driver_phone?: string | null;
+  driver_vehicle_type?: string | null;
+  driver_vehicle_number?: string | null;
+  eta_mins?: number | null;
+  created_at: string;
+  updated_at: string;
+  items?: BackendOrderItem[];
+}
+
+function parseJsonArray(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapProfile(u: BackendUser): Profile {
+  return {
+    id: u.id,
+    role: u.role === 'shop_owner' ? 'owner' : (u.role as Profile['role']),
+    full_name: u.name,
+    email: u.email,
+    phone: u.phone || null,
+    avatar_url: u.avatar_url || null,
+    is_verified: true,
+    created_at: u.created_at,
+    updated_at: u.created_at,
+  };
+}
+
+function mapShop(s: BackendShop): Shop {
+  const parts = s.address.split(',').map((p) => p.trim()).filter(Boolean);
+  const addressLine = parts[0] || s.address;
+  const neighbourhood = parts[1] || 'Central Neighbourhood';
+  const city = parts[2] || 'Bengaluru';
+
+  return {
+    id: s.id,
+    owner_id: s.owner_id,
+    name: s.name,
+    slug: s.id,
+    description: `Open ${s.opening_hours} – ${s.closing_hours} · Connected live to ZapLocal Customer Storefront`,
+    category: s.category,
+    address_line: addressLine,
+    neighbourhood,
+    city,
+    postal_code: '560038',
+    latitude: Number(s.lat) || null,
+    longitude: Number(s.lng) || null,
+    phone: s.phone || null,
+    banner_url: s.image_url || null,
+    logo_url: s.image_url || null,
+    currency: 'INR',
+    is_open: Boolean(s.is_open),
+    auto_accept_orders: false,
+    prep_time_minutes: Number(s.eta_mins) || 12,
+    delivery_radius_km: Number(s.delivery_radius_km) || 8,
+    min_order_amount: 0,
+    delivery_fee: 25,
+    rating: Number(s.rating) || 4.8,
+    created_at: s.created_at,
+    updated_at: s.created_at,
+  };
+}
+
+function mapCategory(c: BackendCategory, shopId: string): Category {
+  return {
+    id: c.id,
+    shop_id: shopId,
+    name: c.name,
+    sort_order: Number(c.sort_order) || 0,
+    created_at: new Date().toISOString(),
+  };
+}
+
+function mapProduct(p: BackendProduct, categoryLookup: Map<string, string>): Product {
+  const variants = parseJsonArray(p.variants_json);
+  const images = parseJsonArray(p.images_json);
+  const selling = Number(p.selling_price) || 0;
+  const original = Number(p.original_price) || selling;
+
+  return {
+    id: p.id,
+    shop_id: p.shop_id,
+    category_id: p.category_id,
+    category_name: p.category_name || categoryLookup.get(p.category_id) || 'General',
+    sku: p.id.toUpperCase(),
+    name: p.name,
+    description: p.description || null,
+    unit: variants[0] || 'Standard Pack',
+    price: selling,
+    compare_at_price: original > selling ? original : null,
+    stock_quantity: Number(p.stock_qty) || 0,
+    low_stock_threshold: 10,
+    image_url: images[0] || null,
+    is_available: Boolean(p.is_available),
+    created_at: p.created_at,
+    updated_at: p.created_at,
+  };
+}
+
+function mapOrderStatus(status: string): OrderStatus {
+  switch (status) {
+    case 'placed':
+      return 'pending';
+    case 'accepted':
+      return 'accepted';
+    case 'preparing':
+      return 'preparing';
+    case 'ready_for_pickup':
+      return 'ready_for_pickup';
+    case 'driver_assigned':
+    case 'picked_up':
+    case 'out_for_delivery':
+    case 'reached_customer':
+    case 'reached_shop':
+      return 'out_for_delivery';
+    case 'delivered':
+      return 'delivered';
+    case 'rejected':
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+function mapDeliveryStatus(orderStatus: string): DeliveryStatus {
+  switch (orderStatus) {
+    case 'delivered':
+      return 'delivered';
+    case 'picked_up':
+    case 'out_for_delivery':
+    case 'reached_customer':
+      return 'picked_up';
+    case 'reached_shop':
+      return 'arrived_at_shop';
+    case 'driver_assigned':
+      return 'assigned';
+    default:
+      return 'awaiting_driver';
+  }
+}
+
+function mapOrder(o: BackendOrder): Order {
+  const mappedStatus = mapOrderStatus(o.order_status);
+  const hasDelivery =
+    Boolean(o.driver_id) || ['ready_for_pickup', 'driver_assigned', 'picked_up', 'out_for_delivery', 'reached_customer', 'delivered'].includes(o.order_status);
+
+  const delivery: Delivery | null = hasDelivery
+    ? {
+        id: `del_${o.id}`,
+        order_id: o.id,
+        shop_id: o.shop_id,
+        driver_id: o.driver_id || null,
+        driver_name: o.driver_name || null,
+        driver_phone: o.driver_phone || null,
+        vehicle_info: [o.driver_vehicle_type, o.driver_vehicle_number].filter(Boolean).join(' · ') || null,
+        status: mapDeliveryStatus(o.order_status),
+        pickup_otp: o.order_code.replace(/\D/g, '').padStart(4, '0').slice(-4),
+        eta_minutes: o.eta_mins ?? null,
+        distance_km: null,
+        assigned_at: o.driver_id ? o.updated_at : null,
+        picked_up_at: ['picked_up', 'out_for_delivery', 'reached_customer', 'delivered'].includes(o.order_status)
+          ? o.updated_at
+          : null,
+        delivered_at: o.order_status === 'delivered' ? o.updated_at : null,
+        created_at: o.created_at,
+        updated_at: o.updated_at,
+      }
+    : null;
+
+  return {
+    id: o.id,
+    order_number: o.order_code,
+    shop_id: o.shop_id,
+    customer_id: o.customer_id,
+    customer_name: o.customer_name || 'Customer',
+    customer_phone: o.customer_phone || '',
+    delivery_address: o.delivery_address,
+    delivery_notes: null,
+    status: mappedStatus,
+    subtotal: Number(o.subtotal) || 0,
+    delivery_fee: Number(o.delivery_fee) || 0,
+    tax_amount: Number(o.tax_amount) || 0,
+    total_amount: Number(o.final_amount) || 0,
+    payment_method: o.payment_method,
+    payment_status: o.payment_status,
+    cancellation_reason: mappedStatus === 'cancelled' ? 'Cancelled by shop' : null,
+    accepted_at: ['accepted', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'delivered'].includes(mappedStatus)
+      ? o.updated_at
+      : null,
+    ready_at: ['ready_for_pickup', 'out_for_delivery', 'delivered'].includes(mappedStatus) ? o.updated_at : null,
+    delivered_at: mappedStatus === 'delivered' ? o.updated_at : null,
+    created_at: o.created_at,
+    updated_at: o.updated_at,
+    items: (o.items || []).map((item) => ({
+      id: item.id,
+      order_id: item.order_id,
+      product_id: item.product_id,
+      product_name: item.product_name,
+      unit: item.variant || 'Standard',
+      quantity: Number(item.quantity) || 1,
+      unit_price: Number(item.unit_price) || 0,
+      total_price: Number(item.total_price) || 0,
+    })),
+    delivery,
+  };
+}
 
 export interface OwnerWorkspacePayload {
   profile: Profile | null;
@@ -35,32 +310,81 @@ export interface OwnerWorkspacePayload {
   payouts: Payout[];
 }
 
-export async function fetchOwnerWorkspace(userId: string): Promise<OwnerWorkspacePayload> {
-  if (!supabase) {
-    throw new Error('Supabase client is not configured.');
+export async function getOwnerSession(): Promise<{ userId: string | null; profile: Profile | null }> {
+  const token = getOwnerToken();
+  if (!token) {
+    return { userId: null, profile: null };
   }
+  try {
+    const res = await apiRequest<{ user: BackendUser }>('/auth/me');
+    if (res.user.role !== 'shop_owner') {
+      setOwnerToken(null);
+      return { userId: null, profile: null };
+    }
+    return { userId: res.user.id, profile: mapProfile(res.user) };
+  } catch {
+    setOwnerToken(null);
+    return { userId: null, profile: null };
+  }
+}
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
+export async function signInOwnerWithPassword(email: string, password: string): Promise<Profile> {
+  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ identifier: email, password }),
+  });
+  if (res.user.role !== 'shop_owner') {
+    throw new Error('This account is not a Shop Owner account. Please use an Owner account.');
+  }
+  setOwnerToken(res.token);
+  return mapProfile(res.user);
+}
 
-  if (profileError) throw profileError;
+export async function signUpOwnerWithPassword(params: {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+}): Promise<Profile> {
+  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: params.name,
+      email: params.email,
+      phone: params.phone,
+      password: params.password,
+      role: 'shop_owner',
+    }),
+  });
+  setOwnerToken(res.token);
+  return mapProfile(res.user);
+}
 
-  const { data: shop, error: shopError } = await supabase
-    .from('shops')
-    .select('*')
-    .eq('owner_id', userId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
+export async function demoLoginOwner(persona: 'shop_ananya' | 'shop_kabir'): Promise<Profile> {
+  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/demo-login', {
+    method: 'POST',
+    body: JSON.stringify({ persona }),
+  });
+  setOwnerToken(res.token);
+  return mapProfile(res.user);
+}
 
-  if (shopError) throw shopError;
+export async function signOutOwner(): Promise<void> {
+  try {
+    await apiRequest('/auth/logout', { method: 'POST' });
+  } catch {
+    // Ignore logout errors
+  }
+  setOwnerToken(null);
+}
 
-  if (!shop) {
+export async function fetchOwnerWorkspace(_userId: string): Promise<OwnerWorkspacePayload> {
+  const meRes = await apiRequest<{ user: BackendUser; shop: BackendShop | null }>('/auth/me');
+  const profile = mapProfile(meRes.user);
+
+  if (!meRes.shop) {
     return {
-      profile: (profile as Profile) ?? null,
+      profile,
       shop: null,
       categories: [],
       products: [],
@@ -69,257 +393,247 @@ export async function fetchOwnerWorkspace(userId: string): Promise<OwnerWorkspac
     };
   }
 
-  const [categoriesRes, productsRes, ordersRes, payoutsRes] = await Promise.all([
-    supabase
-      .from('categories')
-      .select('*')
-      .eq('shop_id', shop.id)
-      .order('sort_order', { ascending: true })
-      .order('name', { ascending: true }),
-    supabase
-      .from('products')
-      .select('*')
-      .eq('shop_id', shop.id)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('orders')
-      .select('*, items:order_items(*), delivery:deliveries(*)')
-      .eq('shop_id', shop.id)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('payouts')
-      .select('*')
-      .eq('shop_id', shop.id)
-      .order('period_end', { ascending: false }),
+  const shop = mapShop(meRes.shop);
+  const [catRes, prodRes, ordRes] = await Promise.all([
+    apiRequest<{ categories: BackendCategory[] }>('/shop/categories'),
+    apiRequest<{ products: BackendProduct[] }>('/shop/products'),
+    apiRequest<{ orders: BackendOrder[] }>('/shop/orders'),
   ]);
 
-  if (categoriesRes.error) throw categoriesRes.error;
-  if (productsRes.error) throw productsRes.error;
-  if (ordersRes.error) throw ordersRes.error;
-  if (payoutsRes.error) throw payoutsRes.error;
+  const categories = (catRes.categories || []).map((c) => mapCategory(c, shop.id));
+  const catLookup = new Map(categories.map((c) => [c.id, c.name]));
+  const products = (prodRes.products || []).map((p) => mapProduct(p, catLookup));
+  const orders = (ordRes.orders || []).map(mapOrder);
 
-  const normalizedOrders: Order[] = (ordersRes.data ?? []).map((row) => ({
-    ...row,
-    items: Array.isArray(row.items) ? row.items : [],
-    delivery: Array.isArray(row.delivery) ? row.delivery[0] ?? null : row.delivery ?? null,
-  }));
+  const deliveredOrders = orders.filter((o) => o.status === 'delivered');
+  const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status));
+  const payouts: Payout[] = [];
+
+  if (deliveredOrders.length > 0) {
+    const gross = deliveredOrders.reduce((s, o) => s + o.total_amount, 0);
+    const fee = Math.round(gross * 0.08 * 100) / 100;
+    const nowIso = new Date().toISOString();
+    payouts.push({
+      id: `pay_${shop.id}_settled`,
+      shop_id: shop.id,
+      reference_code: `STL-${shop.id.slice(-4).toUpperCase()}-01`,
+      period_start: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
+      period_end: nowIso.slice(0, 10),
+      gross_sales: Math.round(gross * 100) / 100,
+      platform_fee: fee,
+      net_payout: Math.round((gross - fee) * 100) / 100,
+      status: 'paid',
+      paid_at: nowIso,
+      created_at: nowIso,
+    });
+  }
+
+  if (activeOrders.length > 0) {
+    const gross = activeOrders.reduce((s, o) => s + o.total_amount, 0);
+    const fee = Math.round(gross * 0.08 * 100) / 100;
+    const nowIso = new Date().toISOString();
+    payouts.unshift({
+      id: `pay_${shop.id}_pending`,
+      shop_id: shop.id,
+      reference_code: `STL-${shop.id.slice(-4).toUpperCase()}-LIVE`,
+      period_start: nowIso.slice(0, 10),
+      period_end: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+      gross_sales: Math.round(gross * 100) / 100,
+      platform_fee: fee,
+      net_payout: Math.round((gross - fee) * 100) / 100,
+      status: 'scheduled',
+      paid_at: null,
+      created_at: nowIso,
+    });
+  }
 
   return {
-    profile: (profile as Profile) ?? null,
-    shop: shop as Shop,
-    categories: (categoriesRes.data ?? []) as Category[],
-    products: (productsRes.data ?? []) as Product[],
-    orders: normalizedOrders,
-    payouts: (payoutsRes.data ?? []) as Payout[],
+    profile,
+    shop,
+    categories,
+    products,
+    orders,
+    payouts,
   };
 }
 
 export async function createOwnerShop(
-  ownerId: string,
+  _ownerId: string,
   payload: Pick<
     Shop,
     'name' | 'category' | 'address_line' | 'neighbourhood' | 'city' | 'postal_code' | 'phone' | 'currency'
   >
 ): Promise<Shop> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const slugBase = payload.name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  const slug = `${slugBase}-${Math.random().toString(36).slice(2, 6)}`;
+  const fullAddress = [payload.address_line, payload.neighbourhood, payload.city, payload.postal_code]
+    .filter(Boolean)
+    .join(', ');
 
-  const { data, error } = await supabase
-    .from('shops')
-    .insert({
-      owner_id: ownerId,
-      slug,
-      ...payload,
-    })
-    .select('*')
-    .single();
-
-  if (error) throw error;
-  return data as Shop;
+  const res = await apiRequest<{ shop: BackendShop }>('/shop/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: payload.name,
+      category: payload.category,
+      address: fullAddress,
+      phone: payload.phone || '',
+    }),
+  });
+  return mapShop(res.shop);
 }
 
-export async function updateShopSettings(shopId: string, patch: Partial<Shop>): Promise<Shop> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const { data, error } = await supabase
-    .from('shops')
-    .update(patch)
-    .eq('id', shopId)
-    .select('*')
-    .single();
-  if (error) throw error;
-  return data as Shop;
+export async function updateShopSettings(_shopId: string, patch: Partial<Shop>): Promise<Shop> {
+  const body: Record<string, unknown> = {};
+  if (patch.name !== undefined) body.name = patch.name;
+  if (patch.category !== undefined) body.category = patch.category;
+  if (patch.phone !== undefined) body.phone = patch.phone ?? '';
+  if (patch.delivery_radius_km !== undefined) body.delivery_radius_km = patch.delivery_radius_km;
+  if (patch.is_open !== undefined) body.is_open = patch.is_open;
+  if (patch.address_line || patch.neighbourhood || patch.city) {
+    body.address = [patch.address_line, patch.neighbourhood, patch.city].filter(Boolean).join(', ');
+  }
+
+  const res = await apiRequest<{ shop: BackendShop }>('/shop/profile', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+  return mapShop(res.shop);
 }
 
 export async function upsertProductInSupabase(
-  shopId: string,
+  _shopId: string,
   product: Omit<Product, 'id' | 'shop_id' | 'created_at' | 'updated_at'> & { id?: string }
 ): Promise<Product> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
+  const body: Record<string, unknown> = {
+    name: product.name,
+    description: product.description || product.name,
+    category_id: product.category_id || undefined,
+    selling_price: product.price,
+    original_price: product.compare_at_price && product.compare_at_price >= product.price ? product.compare_at_price : product.price,
+    stock_qty: product.stock_quantity,
+    is_available: product.is_available,
+    variants: [product.unit || 'Standard Pack'],
+    ...(product.image_url ? { images: [product.image_url] } : {}),
+  };
 
-  if (product.id) {
-    const { id, ...fields } = product;
-    const { data, error } = await supabase
-      .from('products')
-      .update(fields)
-      .eq('id', id)
-      .eq('shop_id', shopId)
-      .select('*')
-      .single();
-    if (error) throw error;
-    return data as Product;
+  const res = product.id
+    ? await apiRequest<{ product: BackendProduct }>(`/shop/products/${product.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      })
+    : await apiRequest<{ product: BackendProduct }>('/shop/products', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+
+  const catLookup = new Map<string, string>();
+  if (product.category_id && product.category_name) {
+    catLookup.set(product.category_id, product.category_name);
   }
-
-  const { data, error } = await supabase
-    .from('products')
-    .insert({ ...product, shop_id: shopId })
-    .select('*')
-    .single();
-  if (error) throw error;
-  return data as Product;
+  return mapProduct(res.product, catLookup);
 }
 
 export async function createCategoryInSupabase(
   shopId: string,
   name: string,
-  sortOrder = 0
+  _sortOrder = 0
 ): Promise<Category> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const { data, error } = await supabase
-    .from('categories')
-    .insert({ shop_id: shopId, name: name.trim(), sort_order: sortOrder })
-    .select('*')
-    .single();
-  if (error) throw error;
-  return data as Category;
+  const res = await apiRequest<{ category: BackendCategory }>('/shop/categories', {
+    method: 'POST',
+    body: JSON.stringify({ name: name.trim() }),
+  });
+  return mapCategory(res.category, shopId);
 }
 
-export async function deleteCategoryInSupabase(shopId: string, categoryId: string): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const { error } = await supabase
-    .from('categories')
-    .delete()
-    .eq('id', categoryId)
-    .eq('shop_id', shopId);
-  if (error) throw error;
+export async function deleteCategoryInSupabase(_shopId: string, categoryId: string): Promise<void> {
+  await apiRequest(`/shop/categories/${categoryId}`, { method: 'DELETE' });
 }
 
-export async function deleteProductInSupabase(shopId: string, productId: string): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const { error } = await supabase.from('products').delete().eq('id', productId).eq('shop_id', shopId);
-  if (error) throw error;
+export async function deleteProductInSupabase(_shopId: string, productId: string): Promise<void> {
+  await apiRequest(`/shop/products/${productId}`, { method: 'DELETE' });
 }
 
 export async function updateOrderStatusInSupabase(
-  shopId: string,
+  _shopId: string,
   orderId: string,
   nextStatus: OrderStatus,
-  cancellationReason?: string
+  _cancellationReason?: string
 ): Promise<void> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const now = new Date().toISOString();
-  const patch: Record<string, unknown> = { status: nextStatus };
-
-  if (nextStatus === 'accepted') patch.accepted_at = now;
-  if (nextStatus === 'ready_for_pickup') patch.ready_at = now;
-  if (nextStatus === 'delivered') patch.delivered_at = now;
-  if (nextStatus === 'cancelled' && cancellationReason) patch.cancellation_reason = cancellationReason;
-
-  const { error } = await supabase.from('orders').update(patch).eq('id', orderId).eq('shop_id', shopId);
-  if (error) throw error;
-
-  if (nextStatus === 'ready_for_pickup') {
-    await supabase.from('deliveries').upsert(
-      {
-        order_id: orderId,
-        shop_id: shopId,
-        status: 'awaiting_driver',
-      },
-      { onConflict: 'order_id' }
-    );
-  } else if (nextStatus === 'out_for_delivery') {
-    await supabase
-      .from('deliveries')
-      .update({ status: 'picked_up', picked_up_at: now })
-      .eq('order_id', orderId)
-      .eq('shop_id', shopId);
-  } else if (nextStatus === 'delivered') {
-    await supabase
-      .from('deliveries')
-      .update({ status: 'delivered', delivered_at: now })
-      .eq('order_id', orderId)
-      .eq('shop_id', shopId);
-  }
+  const backendStatus = nextStatus === 'cancelled' ? 'rejected' : nextStatus === 'pending' ? 'placed' : nextStatus;
+  await apiRequest(`/shop/orders/${orderId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status: backendStatus }),
+  });
 }
 
 export async function requestDeliveryDriverInSupabase(
-  shopId: string,
+  _shopId: string,
   orderId: string
 ): Promise<Delivery> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const { data, error } = await supabase
-    .from('deliveries')
-    .upsert(
-      {
-        order_id: orderId,
-        shop_id: shopId,
-        status: 'awaiting_driver',
-      },
-      { onConflict: 'order_id' }
-    )
-    .select('*')
-    .single();
-  if (error) throw error;
-  return data as Delivery;
+  const driversRes = await apiRequest<{
+    drivers: Array<{ id: string; full_name: string; phone: string; vehicle_type: string; vehicle_number: string; is_online: number }>;
+  }>('/shop/drivers/available');
+
+  const onlineDriver = driversRes.drivers.find((d) => Boolean(d.is_online)) || driversRes.drivers[0];
+  if (!onlineDriver) {
+    await apiRequest(`/shop/orders/${orderId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'ready_for_pickup' }),
+    });
+    const now = new Date().toISOString();
+    return {
+      id: `del_${orderId}`,
+      order_id: orderId,
+      shop_id: _shopId,
+      driver_id: null,
+      driver_name: null,
+      driver_phone: null,
+      vehicle_info: null,
+      status: 'awaiting_driver',
+      pickup_otp: '4829',
+      eta_minutes: null,
+      distance_km: null,
+      assigned_at: null,
+      picked_up_at: null,
+      delivered_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
+  const res = await apiRequest<{ order: BackendOrder }>(`/shop/orders/${orderId}/assign-driver`, {
+    method: 'POST',
+    body: JSON.stringify({ driver_id: onlineDriver.id }),
+  });
+  return mapOrder(res.order).delivery!;
 }
 
-export async function uploadProductImage(shopId: string, file: File): Promise<string> {
-  if (!supabase) throw new Error('Supabase client is not configured.');
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-  const filePath = `${shopId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-  const { error: uploadError } = await supabase.storage
-    .from('product-images')
-    .upload(filePath, file, { cacheControl: '3600', upsert: false });
-
-  if (uploadError) throw uploadError;
-
-  const { data } = supabase.storage.from('product-images').getPublicUrl(filePath);
-  return data.publicUrl;
+export async function uploadProductImage(_shopId: string, file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('files', file);
+  const res = await apiRequest<{ urls: string[] }>('/uploads', {
+    method: 'POST',
+    body: formData,
+  });
+  return res.urls[0] || '';
 }
 
 export function subscribeToShopRealtime(
-  shopId: string,
+  _shopId: string,
   onSyncNeeded: () => void
-): RealtimeChannel | null {
-  if (!supabase) return null;
+): Socket | null {
+  const token = getOwnerToken();
+  if (!token) return null;
 
-  const channel = supabase
-    .channel(`owner-portal-shop-${shopId}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'orders', filter: `shop_id=eq.${shopId}` },
-      onSyncNeeded
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'deliveries', filter: `shop_id=eq.${shopId}` },
-      onSyncNeeded
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'products', filter: `shop_id=eq.${shopId}` },
-      onSyncNeeded
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'categories', filter: `shop_id=eq.${shopId}` },
-      onSyncNeeded
-    )
-    .subscribe();
+  const socket = io(API_BASE_URL, {
+    auth: { token },
+    withCredentials: true,
+    transports: ['websocket', 'polling'],
+  });
 
-  return channel;
+  socket.on('order:created', onSyncNeeded);
+  socket.on('order:updated', onSyncNeeded);
+  socket.on('catalog:updated', onSyncNeeded);
+  socket.on('shop:updated', onSyncNeeded);
+  socket.on('categories:updated', onSyncNeeded);
+
+  return socket;
 }

@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { ArrowRight, Lock, Mail, Store, User } from 'lucide-react';
+import { ArrowRight, Lock, Mail, Phone, Store, User } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { API_BASE_URL } from '../lib/api';
+import { demoLoginOwner, signInOwnerWithPassword, signUpOwnerWithPassword } from '../lib/supabase';
 import type { CurrencyCode, Shop } from '../types/database';
 
 interface AuthGateProps {
   onEnterPreview: () => void;
-  onAuthenticated: () => void;
+  onAuthenticated: (userId: string) => void;
   needsShopOnboarding?: boolean;
   onCreateShop?: (
     payload: Pick<
@@ -21,7 +22,6 @@ interface AuthGateProps {
 }
 
 export function AuthGate({
-  onEnterPreview,
   onAuthenticated,
   needsShopOnboarding = false,
   onCreateShop,
@@ -31,57 +31,52 @@ export function AuthGate({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   // Onboarding shop state
   const [shopName, setShopName] = useState('');
-  const [category, setCategory] = useState('Neighbourhood Grocery & Market');
+  const [category, setCategory] = useState('Groceries & Produce');
   const [addressLine, setAddressLine] = useState('');
   const [neighbourhood, setNeighbourhood] = useState('');
   const [city, setCity] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [phone, setPhone] = useState('');
-  const [currency, setCurrency] = useState<CurrencyCode>('USD');
+  const [currency, setCurrency] = useState<CurrencyCode>('INR');
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    setInfoMsg(null);
-
-    if (!supabase) {
-      setErrorMsg('Supabase environment variables are not configured yet. Use Preview Mode below to explore the portal.');
-      return;
-    }
-
     setSubmitting(true);
     try {
       if (mode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        onAuthenticated();
+        const profile = await signInOwnerWithPassword(email, password);
+        onAuthenticated(profile.id);
       } else {
-        const { data, error } = await supabase.auth.signUp({
-          email,
+        const profile = await signUpOwnerWithPassword({
+          name: fullName.trim() || email.split('@')[0],
+          email: email.trim(),
+          phone: ownerPhone.trim(),
           password,
-          options: {
-            data: {
-              role: 'owner',
-              full_name: fullName.trim() || email.split('@')[0],
-            },
-          },
         });
-        if (error) throw error;
-        if (data.session) {
-          onAuthenticated();
-        } else {
-          setInfoMsg('Account created. Check your inbox to confirm your email, then sign in.');
-          setMode('signin');
-        }
+        onAuthenticated(profile.id);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async (persona: 'shop_ananya' | 'shop_kabir') => {
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      const profile = await demoLoginOwner(persona);
+      onAuthenticated(profile.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Demo sign-in failed.');
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +133,7 @@ export function AuthGate({
                 Your Neighbourhood, Just a Tap Away.
               </h1>
               <p className="text-sm leading-relaxed text-violet-100/85">
-                Dedicated operations portal for local shop owners. Accept incoming customer orders in real time, manage shelf inventory, dispatch nearby ZapLocal drivers, and track weekly payouts.
+                Dedicated operations portal for local shop owners. Every change to products, prices, stock, and order statuses syncs directly to the live ZapLocal Customer Storefront.
               </p>
             </div>
           </div>
@@ -155,7 +150,7 @@ export function AuthGate({
             <div className="flex items-center gap-2 text-xs text-violet-200/90">
               <span>Shared Supabase PostgreSQL</span>
               <span aria-hidden="true">·</span>
-              <span>Realtime Dispatch</span>
+              <span>Live Storefront Sync</span>
               <span aria-hidden="true">·</span>
               <span>Owner-Only Access</span>
             </div>
@@ -182,7 +177,7 @@ export function AuthGate({
                   )}
                 </div>
                 <p className="mt-1 text-sm text-slate-500">
-                  Set up your shop profile once. Customers and drivers will discover your store on the shared ZapLocal network.
+                  Set up your shop profile once. Customers on zaplocal.vercel.app will see your store immediately.
                 </p>
               </div>
 
@@ -220,8 +215,8 @@ export function AuthGate({
                     onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
                     className="flex h-10 w-full rounded-lg border border-[#E4E6EF] bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600"
                   >
-                    <option value="USD">USD ($)</option>
                     <option value="INR">INR (₹)</option>
+                    <option value="USD">USD ($)</option>
                     <option value="GBP">GBP (£)</option>
                     <option value="EUR">EUR (€)</option>
                   </select>
@@ -231,7 +226,7 @@ export function AuthGate({
                   <Input
                     id="onboard-address"
                     required
-                    placeholder="418 Valencia Street"
+                    placeholder="142 12th Main Rd"
                     value={addressLine}
                     onChange={(e) => setAddressLine(e.target.value)}
                   />
@@ -241,7 +236,7 @@ export function AuthGate({
                   <Input
                     id="onboard-neighbourhood"
                     required
-                    placeholder="Mission District"
+                    placeholder="Indiranagar"
                     value={neighbourhood}
                     onChange={(e) => setNeighbourhood(e.target.value)}
                   />
@@ -251,7 +246,7 @@ export function AuthGate({
                   <Input
                     id="onboard-city"
                     required
-                    placeholder="San Francisco"
+                    placeholder="Bengaluru"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                   />
@@ -261,7 +256,7 @@ export function AuthGate({
                   <Input
                     id="onboard-postal"
                     required
-                    placeholder="94103"
+                    placeholder="560038"
                     value={postalCode}
                     onChange={(e) => setPostalCode(e.target.value)}
                   />
@@ -270,7 +265,7 @@ export function AuthGate({
                   <Label htmlFor="onboard-phone">Store Phone</Label>
                   <Input
                     id="onboard-phone"
-                    placeholder="+1 (415) 555-0192"
+                    placeholder="+91 98450 11223"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
@@ -319,10 +314,39 @@ export function AuthGate({
                   {mode === 'signin' ? 'Sign in to Owner Portal' : 'Register your Shop Owner account'}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  {isSupabaseConfigured
-                    ? 'Connected to your shared Supabase project.'
-                    : 'Supabase environment variables are not set yet. Explore in interactive preview or configure VITE_SUPABASE_URL.'}
+                  Connected live to <span className="font-mono text-xs">{API_BASE_URL}</span> and shared Supabase PostgreSQL.
                 </p>
+              </div>
+
+              {/* Quick Demo Owner Sign-In */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-violet-900">Quick Sign In (Shared Storefronts)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDemoLogin('shop_ananya')}
+                    className="flex items-center gap-2.5 rounded-xl border border-violet-200 bg-violet-50/50 px-3.5 py-2.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Store className="h-4 w-4 text-violet-700 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">Ananya Patel</p>
+                      <p className="text-[11px] text-slate-500 truncate">GreenLeaf Fresh Mart</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleDemoLogin('shop_kabir')}
+                    className="flex items-center gap-2.5 rounded-xl border border-violet-200 bg-violet-50/50 px-3.5 py-2.5 text-left hover:border-violet-400 hover:bg-violet-50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Store className="h-4 w-4 text-violet-700 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">Kabir Mehta</p>
+                      <p className="text-[11px] text-slate-500 truncate">Artisan Crust &amp; Dairy</p>
+                    </div>
+                  </button>
+                </div>
               </div>
 
               {errorMsg && (
@@ -331,32 +355,42 @@ export function AuthGate({
                 </div>
               )}
 
-              {infoMsg && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
-                  {infoMsg}
-                </div>
-              )}
-
               <form onSubmit={handleAuthSubmit} className="space-y-4">
                 {mode === 'signup' && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="auth-fullname">Owner Full Name</Label>
-                    <div className="relative">
-                      <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                      <Input
-                        id="auth-fullname"
-                        required
-                        className="pl-10"
-                        placeholder="Clara Vance"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                      />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="auth-fullname">Owner Full Name</Label>
+                      <div className="relative">
+                        <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                        <Input
+                          id="auth-fullname"
+                          required
+                          className="pl-10"
+                          placeholder="Ananya Patel"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="auth-phone">Mobile Number</Label>
+                      <div className="relative">
+                        <Phone className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                        <Input
+                          id="auth-phone"
+                          required
+                          className="pl-10"
+                          placeholder="+91 98450 11223"
+                          value={ownerPhone}
+                          onChange={(e) => setOwnerPhone(e.target.value)}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="auth-email">Work Email</Label>
+                  <Label htmlFor="auth-email">Owner Email</Label>
                   <div className="relative">
                     <Mail className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
                     <Input
@@ -364,7 +398,7 @@ export function AuthGate({
                       type="email"
                       required
                       className="pl-10"
-                      placeholder="owner@yourshop.com"
+                      placeholder="shop@zaplocal.demo"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
@@ -388,32 +422,15 @@ export function AuthGate({
                   </div>
                 </div>
 
-                <Button type="submit" className="w-full" disabled={submitting || !isSupabaseConfigured}>
+                <Button type="submit" className="w-full" disabled={submitting}>
                   {submitting
                     ? 'Authenticating...'
                     : mode === 'signin'
-                    ? 'Sign In with Supabase Auth'
+                    ? 'Sign In to Owner Portal'
                     : 'Create Owner Account'}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </form>
-
-              {!isSupabaseConfigured && (
-                <div className="pt-4 border-t border-[#E4E6EF] space-y-3">
-                  <Button
-                    type="button"
-                    variant="subtleViolet"
-                    className="w-full"
-                    onClick={onEnterPreview}
-                  >
-                    Open Interactive Owner Workspace Preview
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                  <p className="text-xs text-slate-500 text-center">
-                    Includes live order workflow, catalog management, dispatch tracking, and the full shared Supabase SQL schema.
-                  </p>
-                </div>
-              )}
             </div>
           )}
         </div>

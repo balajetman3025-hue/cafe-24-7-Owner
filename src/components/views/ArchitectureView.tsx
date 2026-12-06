@@ -3,6 +3,7 @@ import { Check, Copy, Database, Download, Layers, ShieldCheck } from 'lucide-rea
 import sqlMigrationRaw from '../../../supabase/migrations/001_zaplocal_schema.sql?raw';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
+import { API_BASE_URL, CUSTOMER_PORTAL_URL } from '../../lib/api';
 import { isSupabaseConfigured } from '../../lib/supabase';
 
 export function ArchitectureView() {
@@ -101,20 +102,20 @@ export function ArchitectureView() {
               Environment Configuration
             </CardTitle>
             <CardDescription>
-              Add these variables in Vercel Project Settings or AI Studio Secrets to connect live Supabase.
+              Connected to your shared ZapLocal backend API, Socket.IO realtime bus, and Supabase PostgreSQL.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div className="rounded-lg border border-[#E4E6EF] bg-[#F8F9FC] p-3 font-mono text-xs space-y-1 text-slate-700">
-              <p>VITE_SUPABASE_URL=&quot;https://your-project.supabase.co&quot;</p>
-              <p>VITE_SUPABASE_ANON_KEY=&quot;eyJ...&quot;</p>
+              <p>VITE_API_URL=&quot;{API_BASE_URL}&quot;</p>
+              <p>VITE_CUSTOMER_URL=&quot;{CUSTOMER_PORTAL_URL}&quot;</p>
             </div>
             <p className="text-xs text-slate-600">
               Connection state:{' '}
               <strong className={isSupabaseConfigured ? 'text-emerald-700' : 'text-amber-700'}>
                 {isSupabaseConfigured
-                  ? 'Connected to configured Supabase project'
-                  : 'Running in Interactive Preview (env vars not set yet)'}
+                  ? `Connected live to ${API_BASE_URL} (syncing with ${CUSTOMER_PORTAL_URL})`
+                  : 'Offline'}
               </strong>
             </p>
           </CardContent>

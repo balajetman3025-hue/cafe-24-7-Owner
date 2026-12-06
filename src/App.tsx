@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Database,
+  ExternalLink,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -41,14 +42,16 @@ import {
   deleteCategoryInSupabase,
   deleteProductInSupabase,
   fetchOwnerWorkspace,
+  getOwnerSession,
   isSupabaseConfigured,
   requestDeliveryDriverInSupabase,
+  signOutOwner,
   subscribeToShopRealtime,
-  supabase,
   updateOrderStatusInSupabase,
   updateShopSettings,
   upsertProductInSupabase,
 } from './lib/supabase';
+import { CUSTOMER_PORTAL_URL } from './lib/api';
 import type { Category, Order, OrderStatus, Payout, PortalSection, Product, Profile, Shop } from './types/database';
 
 const NAV_ITEMS: Array<{ id: PortalSection; label: string; icon: typeof LayoutDashboard }> = [
@@ -109,50 +112,32 @@ export default function App() {
     }
   }, []);
 
-  // Supabase Auth Session Lifecycle
+  // Owner Session Lifecycle
   useEffect(() => {
-    if (!supabase) return;
-
-    supabase.auth.getSession().then(({ data }) => {
-      const uid = data.session?.user?.id ?? null;
-      setAuthUserId(uid);
-      if (uid) {
-        loadWorkspace(uid);
+    let active = true;
+    getOwnerSession().then(({ userId, profile: sessionProfile }) => {
+      if (!active) return;
+      setAuthUserId(userId);
+      if (sessionProfile) setProfile(sessionProfile);
+      if (userId) {
+        loadWorkspace(userId);
       } else {
         setLoading(false);
       }
     });
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const uid = session?.user?.id ?? null;
-      setAuthUserId(uid);
-      if (uid) {
-        loadWorkspace(uid);
-      } else {
-        setShop(null);
-        setCategories([]);
-        setProducts([]);
-        setOrders([]);
-        setPayouts([]);
-        setLoading(false);
-      }
-    });
-
     return () => {
-      authListener.subscription.unsubscribe();
+      active = false;
     };
   }, [loadWorkspace]);
 
-  // Supabase Realtime Subscription for Orders, Deliveries & Inventory
+  // Real-time Socket.IO Subscription for Orders, Deliveries & Inventory
   useEffect(() => {
-    if (!isSupabaseConfigured || !shop || !authUserId) return;
-    const channel = subscribeToShopRealtime(shop.id, () => {
+    if (!shop || !authUserId) return;
+    const socket = subscribeToShopRealtime(shop.id, () => {
       loadWorkspace(authUserId);
     });
     return () => {
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
+      socket?.disconnect();
     };
   }, [shop, authUserId, loadWorkspace]);
 
@@ -410,12 +395,14 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
-    if (supabase && authUserId) {
-      await supabase.auth.signOut();
-      setAuthUserId(null);
-    } else {
-      setPreviewMode(false);
-    }
+    await signOutOwner();
+    setAuthUserId(null);
+    setShop(null);
+    setCategories([]);
+    setProducts([]);
+    setOrders([]);
+    setPayouts([]);
+    setPreviewMode(false);
   };
 
   // Loading state
@@ -438,8 +425,9 @@ export default function App() {
     return (
       <AuthGate
         needsShopOnboarding={needsOnboarding}
-        onAuthenticated={() => {
-          if (authUserId) loadWorkspace(authUserId);
+        onAuthenticated={(uid) => {
+          setAuthUserId(uid);
+          loadWorkspace(uid);
         }}
         onCreateShop={async (payload) => {
           if (!authUserId) return;
@@ -513,13 +501,22 @@ export default function App() {
               <p className="text-xs text-slate-500 truncate">{shop.name}</p>
             </div>
           </div>
+          <a
+            href={CUSTOMER_PORTAL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-violet-200 bg-violet-50/70 py-2 text-xs font-medium text-[#5B21B6] hover:bg-violet-100/70 transition-colors"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Open Customer Storefront
+          </a>
           <button
             type="button"
             onClick={handleSignOut}
             className="w-full flex items-center justify-center gap-2 rounded-lg border border-[#E4E6EF] py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
-            {isSupabaseConfigured ? 'Sign Out' : 'Switch Account / Exit Preview'}
+            Sign Out
           </button>
         </div>
       </aside>
