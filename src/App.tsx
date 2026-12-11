@@ -430,7 +430,7 @@ export default function App() {
         )
       );
     }
-    showToast('Dispatch request broadcast to nearby ZapLocal drivers');
+    showToast('Dispatch request broadcast to nearby Cafe 24/7 drivers');
   };
 
   const handleSignOut = async () => {
@@ -450,7 +450,7 @@ export default function App() {
       <div className="min-h-screen bg-[#F8F9FC] flex items-center justify-center p-6">
         <div className="text-center space-y-3">
           <BrandLogo size="lg" className="justify-center" />
-          <p className="text-sm text-slate-500">Loading your ZapLocal storefront...</p>
+          <p className="text-sm text-slate-500">Loading your Cafe 24/7 storefront...</p>
         </div>
       </div>
     );

@@ -157,7 +157,7 @@ export function OrderDetailDialog({
           {/* Driver / Dispatch Section */}
           <div className="rounded-xl border border-[#E4E6EF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <p className="text-xs font-medium text-slate-500">ZapLocal Driver Dispatch</p>
+              <p className="text-xs font-medium text-slate-500">Cafe 24/7 Driver Dispatch</p>
               {order.delivery ? (
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-3">
@@ -172,7 +172,7 @@ export function OrderDetailDialog({
                     </span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    {order.delivery.vehicle_info || 'Waiting for nearby ZapLocal driver to claim'}
+                    {order.delivery.vehicle_info || 'Waiting for nearby Cafe 24/7 driver to claim'}
                     {order.delivery.eta_minutes !== null && order.delivery.eta_minutes > 0
                       ? ` · ETA ${order.delivery.eta_minutes} min`
                       : ''}

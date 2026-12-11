@@ -162,7 +162,7 @@ export function OverviewView({
           <CardHeader className="flex flex-row items-center justify-between gap-4 border-b border-[#E4E6EF]">
             <div>
               <CardTitle>Priority Fulfillment Queue</CardTitle>
-              <CardDescription>Click any row to inspect packing items or assign a ZapLocal driver.</CardDescription>
+              <CardDescription>Click any row to inspect packing items or assign a Cafe 24/7 driver.</CardDescription>
             </div>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('orders')}>
               All Orders
@@ -173,7 +173,7 @@ export function OverviewView({
               <div className="p-10 text-center space-y-2">
                 <p className="text-sm font-medium text-slate-900">Queue is clear</p>
                 <p className="text-xs text-slate-500">
-                  New orders placed in the ZapLocal Customer Portal appear here in real time.
+                  New orders placed in the Cafe 24/7 Customer Portal appear here in real time.
                 </p>
               </div>
             ) : (

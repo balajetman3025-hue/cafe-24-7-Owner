@@ -179,19 +179,13 @@ export function AuthGate({
         <div className="lg:col-span-5 bg-[#2E1065] text-white p-8 sm:p-10 flex flex-col justify-between gap-8">
           <div className="space-y-6">
             <div className="inline-flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 32 32" className="h-5 w-5 text-white" fill="none">
-                  <path
-                    d="M18.25 5.5L8.5 18.25H15.5L13.75 26.5L23.5 13.75H16.5L18.25 5.5Z"
-                    fill="currentColor"
-                    stroke="currentColor"
-                    strokeWidth="1.1"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </div>
+              <img
+                src="/cafe247-icon.png"
+                alt="Cafe 24/7"
+                className="h-9 w-9 rounded-xl object-cover shrink-0 shadow-xs"
+              />
               <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">
-                ZapLocal <span className="font-normal text-violet-200">Owner</span>
+                Cafe 24/7 <span className="font-normal text-violet-200">Owner</span>
               </span>
             </div>
 
@@ -200,7 +194,7 @@ export function AuthGate({
                 Your Neighbourhood, Just a Tap Away.
               </h1>
               <p className="text-sm leading-relaxed text-violet-100/85">
-                Dedicated operations portal for local shop owners. Every change to products, prices, stock, and order statuses syncs directly to the live ZapLocal Customer Storefront.
+                Dedicated operations portal for local shop owners. Every change to products, prices, stock, and order statuses syncs directly to the live Cafe 24/7 Customer Storefront.
               </p>
             </div>
           </div>

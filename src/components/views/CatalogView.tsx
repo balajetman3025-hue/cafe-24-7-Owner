@@ -153,7 +153,7 @@ export function CatalogView({
           <div className="p-12 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-900">No products match your filter</p>
             <p className="text-xs text-slate-500">
-              Add a new product to publish it to the ZapLocal Customer Portal immediately.
+              Add a new product to publish it to the Cafe 24/7 Customer Portal immediately.
             </p>
             <div className="flex items-center justify-center gap-2">
               {(query || selectedCategory !== 'all' || stockFilter !== 'all') && (

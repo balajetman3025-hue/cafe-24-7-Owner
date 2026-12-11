@@ -164,7 +164,7 @@ export function ProductDialog({
         <DialogHeader>
           <DialogTitle>{initialProduct ? 'Edit Catalog Item' : 'Add New Product'}</DialogTitle>
           <DialogDescription>
-            Changes sync immediately to your ZapLocal customer storefront catalog.
+            Changes sync immediately to your Cafe 24/7 customer storefront catalog.
           </DialogDescription>
         </DialogHeader>
 

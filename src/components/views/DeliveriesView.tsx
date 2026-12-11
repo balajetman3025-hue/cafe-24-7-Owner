@@ -52,7 +52,7 @@ export function DeliveriesView({
           Deliveries &amp; Dispatch
         </h1>
         <p className="text-sm text-slate-500">
-          Real-time handoff coordination with drivers connected through the ZapLocal Driver Portal.
+          Real-time handoff coordination with drivers connected through the Cafe 24/7 Driver Portal.
         </p>
       </div>
 
@@ -103,7 +103,7 @@ export function DeliveriesView({
                           {delivery.driver_name || 'Searching nearby drivers...'}
                         </p>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span>{delivery.vehicle_info || 'ZapLocal Dispatch Queue'}</span>
+                          <span>{delivery.vehicle_info || 'Cafe 24/7 Dispatch Queue'}</span>
                           {delivery.driver_phone && (
                             <>
                               <span aria-hidden="true">·</span>

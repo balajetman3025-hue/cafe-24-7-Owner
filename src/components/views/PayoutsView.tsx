@@ -23,7 +23,7 @@ export function PayoutsView({ payouts, currency }: PayoutsViewProps) {
 
   const handleExport = () => {
     downloadCsv(
-      `zaplocal-payouts-${new Date().toISOString().slice(0, 10)}.csv`,
+      `cafe247-payouts-${new Date().toISOString().slice(0, 10)}.csv`,
       payouts.map((p) => ({
         reference_code: p.reference_code,
         period_start: p.period_start,
@@ -45,7 +45,7 @@ export function PayoutsView({ payouts, currency }: PayoutsViewProps) {
             Payouts &amp; Settlements
           </h1>
           <p className="text-sm text-slate-500">
-            Weekly merchant settlements after the standard 8% ZapLocal delivery &amp; platform fee.
+            Weekly merchant settlements after the standard 8% Cafe 24/7 delivery &amp; platform fee.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={handleExport} disabled={payouts.length === 0}>

@@ -133,7 +133,7 @@ function mapShop(s: BackendShop): Shop {
     owner_id: s.owner_id,
     name: s.name,
     slug: s.id,
-    description: `Open ${s.opening_hours} – ${s.closing_hours} · Connected live to ZapLocal Customer Storefront`,
+    description: `Open ${s.opening_hours} – ${s.closing_hours} · Connected live to Cafe 24/7 Customer Storefront`,
     category: s.category,
     address_line: addressLine,
     neighbourhood,

@@ -1,6 +1,6 @@
 {
-  "name": "ZapLocal Owner Portal",
-  "description": "Hyperlocal commerce and instant delivery operations dashboard for ZapLocal shop owners.",
+  "name": "Cafe 24/7 Owner Portal",
+  "description": "Hyperlocal commerce and instant delivery operations dashboard for Cafe 24/7 shop owners.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

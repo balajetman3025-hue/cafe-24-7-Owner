@@ -78,7 +78,7 @@ export function CategoryDialog({
         <DialogHeader>
           <DialogTitle>Store Categories</DialogTitle>
           <DialogDescription>
-            Organize your products into aisles or collections for customers browsing ZapLocal.
+            Organize your products into aisles or collections for customers browsing Cafe 24/7.
           </DialogDescription>
         </DialogHeader>
 

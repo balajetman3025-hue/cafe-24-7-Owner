@@ -39,7 +39,7 @@ export function ArchitectureView() {
             Shared Supabase Hub &amp; Schema
           </h1>
           <p className="text-sm text-slate-500">
-            One shared PostgreSQL database, Auth, Storage, and Realtime project powering all three ZapLocal repositories.
+            One shared PostgreSQL database, Auth, Storage, and Realtime project powering all three Cafe 24/7 repositories.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -59,7 +59,7 @@ export function ArchitectureView() {
         <Card className="border-violet-300 bg-violet-50/30">
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm">1. ZapLocal Owner Portal</CardTitle>
+              <CardTitle className="text-sm">1. Cafe 24/7 Owner Portal</CardTitle>
               <span className="text-xs font-semibold text-violet-700">This Repository</span>
             </div>
             <CardDescription>
@@ -71,7 +71,7 @@ export function ArchitectureView() {
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm">2. ZapLocal Customer Portal</CardTitle>
+              <CardTitle className="text-sm">2. Cafe 24/7 Customer Portal</CardTitle>
               <span className="text-xs text-slate-500">Separate Repo</span>
             </div>
             <CardDescription>
@@ -83,7 +83,7 @@ export function ArchitectureView() {
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm">3. ZapLocal Driver Portal</CardTitle>
+              <CardTitle className="text-sm">3. Cafe 24/7 Driver Portal</CardTitle>
               <span className="text-xs text-slate-500">Separate Repo</span>
             </div>
             <CardDescription>
@@ -102,7 +102,7 @@ export function ArchitectureView() {
               Environment Configuration
             </CardTitle>
             <CardDescription>
-              Connected to your shared ZapLocal backend API, Socket.IO realtime bus, and Supabase PostgreSQL.
+              Connected to your shared Cafe 24/7 backend API, Socket.IO realtime bus, and Supabase PostgreSQL.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">

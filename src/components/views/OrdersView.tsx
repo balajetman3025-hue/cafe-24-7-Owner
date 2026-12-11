@@ -62,7 +62,7 @@ export function OrdersView({ orders, currency, onSelectOrder, onAdvanceOrder }: 
 
   const handleExport = () => {
     downloadCsv(
-      `zaplocal-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      `cafe247-orders-${new Date().toISOString().slice(0, 10)}.csv`,
       filteredOrders.map((o) => ({
         order_number: o.order_number,
         customer_name: o.customer_name,
@@ -135,7 +135,7 @@ export function OrdersView({ orders, currency, onSelectOrder, onAdvanceOrder }: 
           <div className="p-12 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-900">No matching orders</p>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              Adjust your search query or status tab to see orders from your shared ZapLocal store.
+              Adjust your search query or status tab to see orders from your shared Cafe 24/7 store.
             </p>
             {(statusFilter !== 'all' || query) && (
               <Button

@@ -21,23 +21,11 @@ export function BrandLogo({ className, size = 'md', showTagline = false }: Brand
 
   return (
     <div className={cn('inline-flex items-center gap-2.5 shrink-0', className)}>
-      <div
-        className={cn(
-          'flex items-center justify-center bg-gradient-to-br from-[#6D28D9] to-[#3B0764] shadow-xs shrink-0',
-          iconSizes[size]
-        )}
-        aria-hidden="true"
-      >
-        <svg viewBox="0 0 32 32" className="h-5 w-5 text-white" fill="none">
-          <path
-            d="M18.25 5.5L8.5 18.25H15.5L13.75 26.5L23.5 13.75H16.5L18.25 5.5Z"
-            fill="currentColor"
-            stroke="currentColor"
-            strokeWidth="1.1"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
+      <img
+        src="/cafe247-icon.png"
+        alt="Cafe 24/7"
+        className={cn('object-cover shadow-xs shrink-0', iconSizes[size])}
+      />
       <div className="flex flex-col">
         <span
           className={cn(
@@ -45,7 +33,7 @@ export function BrandLogo({ className, size = 'md', showTagline = false }: Brand
             textSizes[size]
           )}
         >
-          Zap<span className="text-[#5B21B6]">Local</span>
+          Cafe <span className="text-[#5B21B6]">24/7</span>
         </span>
         {showTagline && (
           <span className="mt-1 text-xs text-slate-500 whitespace-nowrap">

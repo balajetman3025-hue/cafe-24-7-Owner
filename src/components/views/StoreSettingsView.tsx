@@ -78,7 +78,7 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
       <Card>
         <CardHeader className="border-b border-[#E4E6EF]">
           <CardTitle>Storefront Profile</CardTitle>
-          <CardDescription>Displayed to shoppers browsing the ZapLocal Customer Portal.</CardDescription>
+          <CardDescription>Displayed to shoppers browsing the Cafe 24/7 Customer Portal.</CardDescription>
         </CardHeader>
         <CardContent className="pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
@@ -122,7 +122,7 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
       <Card>
         <CardHeader className="border-b border-[#E4E6EF]">
           <CardTitle>Pickup Location &amp; Dispatch Zone</CardTitle>
-          <CardDescription>Used by the ZapLocal Driver Portal for shop pickup routing.</CardDescription>
+          <CardDescription>Used by the Cafe 24/7 Driver Portal for shop pickup routing.</CardDescription>
         </CardHeader>
         <CardContent className="pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2 space-y-1.5">
