@@ -16,6 +16,7 @@ function resolveApiBaseUrl(): string {
 
 export const API_BASE_URL = resolveApiBaseUrl();
 export const CUSTOMER_PORTAL_URL = (import.meta.env.VITE_CUSTOMER_URL as string | undefined)?.trim() || 'https://zaplocal.vercel.app';
+export const DRIVER_PORTAL_URL = (import.meta.env.VITE_DRIVER_URL as string | undefined)?.trim() || 'https://drivercafe24.vercel.app';
 
 export function resolveAssetUrl(url?: string | null): string {
   if (!url) return '';

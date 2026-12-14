@@ -11,11 +11,13 @@ import {
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { DeliveryStatusLabel, OrderStatusLabel } from './StatusText';
+import { HyperlocalMap } from './HyperlocalMap';
 import { formatCurrency, formatRelativeTime, formatTimeClock, ORDER_STATUS_META } from '../lib/utils';
-import type { CurrencyCode, Order, OrderStatus } from '../types/database';
+import type { CurrencyCode, Order, OrderStatus, Shop } from '../types/database';
 
 interface OrderDetailDialogProps {
   order: Order | null;
+  shop?: Shop | null;
   currency: CurrencyCode;
   onClose: () => void;
   onAdvanceStatus: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
@@ -25,6 +27,7 @@ interface OrderDetailDialogProps {
 
 export function OrderDetailDialog({
   order,
+  shop,
   currency,
   onClose,
   onAdvanceStatus,
@@ -191,6 +194,37 @@ export function OrderDetailDialog({
               </Button>
             )}
           </div>
+
+          {((order.delivery_lat != null && order.delivery_lng != null) ||
+            (order.shop_lat != null && order.shop_lng != null) ||
+            (shop?.latitude != null && shop?.longitude != null)) && (
+            <HyperlocalMap
+              heightClass="h-56"
+              shopPoint={
+                order.shop_lat != null && order.shop_lng != null
+                  ? { lat: order.shop_lat, lng: order.shop_lng, label: shop?.name || 'Store Pickup' }
+                  : shop?.latitude != null && shop?.longitude != null
+                  ? { lat: shop.latitude, lng: shop.longitude, label: shop.name }
+                  : null
+              }
+              driverPoint={
+                order.driver_lat != null && order.driver_lng != null && order.status !== 'delivered'
+                  ? {
+                      lat: order.driver_lat,
+                      lng: order.driver_lng,
+                      label: order.delivery?.driver_name || 'Driver',
+                    }
+                  : null
+              }
+              customerPoint={
+                order.delivery_lat != null && order.delivery_lng != null
+                  ? { lat: order.delivery_lat, lng: order.delivery_lng, label: order.customer_name }
+                  : null
+              }
+              etaMins={order.delivery?.eta_minutes ?? null}
+              trackingActive={Boolean(order.driver_lat && order.driver_lng && order.status !== 'delivered')}
+            />
+          )}
 
           {showCancelForm && (
             <form onSubmit={handleCancel} className="rounded-xl border border-red-200 bg-red-50/70 p-4 space-y-3">

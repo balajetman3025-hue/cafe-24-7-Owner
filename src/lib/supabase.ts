@@ -80,6 +80,10 @@ interface BackendOrder {
   customer_name: string;
   customer_phone: string;
   delivery_address: string;
+  delivery_lat?: number | null;
+  delivery_lng?: number | null;
+  shop_lat?: number | null;
+  shop_lng?: number | null;
   order_status: string;
   subtotal: number;
   delivery_fee: number;
@@ -92,6 +96,8 @@ interface BackendOrder {
   driver_phone?: string | null;
   driver_vehicle_type?: string | null;
   driver_vehicle_number?: string | null;
+  driver_lat?: number | null;
+  driver_lng?: number | null;
   eta_mins?: number | null;
   created_at: string;
   updated_at: string;
@@ -272,6 +278,12 @@ function mapOrder(o: BackendOrder): Order {
     customer_name: o.customer_name || 'Customer',
     customer_phone: o.customer_phone || '',
     delivery_address: o.delivery_address,
+    delivery_lat: o.delivery_lat != null ? Number(o.delivery_lat) : null,
+    delivery_lng: o.delivery_lng != null ? Number(o.delivery_lng) : null,
+    shop_lat: o.shop_lat != null ? Number(o.shop_lat) : null,
+    shop_lng: o.shop_lng != null ? Number(o.shop_lng) : null,
+    driver_lat: o.driver_lat != null ? Number(o.driver_lat) : null,
+    driver_lng: o.driver_lng != null ? Number(o.driver_lng) : null,
     delivery_notes: null,
     status: mappedStatus,
     subtotal: Number(o.subtotal) || 0,
@@ -530,6 +542,8 @@ export async function updateShopSettings(_shopId: string, patch: Partial<Shop>):
   if (patch.category !== undefined) body.category = patch.category;
   if (patch.phone !== undefined) body.phone = patch.phone ?? '';
   if (patch.delivery_radius_km !== undefined) body.delivery_radius_km = patch.delivery_radius_km;
+  if (patch.latitude !== undefined && patch.latitude !== null) body.lat = patch.latitude;
+  if (patch.longitude !== undefined && patch.longitude !== null) body.lng = patch.longitude;
   if (patch.is_open !== undefined) body.is_open = patch.is_open;
   if (patch.address_line || patch.neighbourhood || patch.city) {
     body.address = [patch.address_line, patch.neighbourhood, patch.city].filter(Boolean).join(', ');

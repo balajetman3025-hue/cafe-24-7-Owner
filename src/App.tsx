@@ -53,7 +53,7 @@ import {
   upsertProductInSupabase,
 } from './lib/supabase';
 import { supabaseAuth } from './lib/supabaseAuth';
-import { CUSTOMER_PORTAL_URL } from './lib/api';
+import { CUSTOMER_PORTAL_URL, DRIVER_PORTAL_URL } from './lib/api';
 import type { Category, Order, OrderStatus, Payout, PortalSection, Product, Profile, Shop } from './types/database';
 
 const NAV_ITEMS: Array<{ id: PortalSection; label: string; icon: typeof LayoutDashboard }> = [
@@ -551,6 +551,15 @@ export default function App() {
             <ExternalLink className="h-3.5 w-3.5" />
             Open Customer Storefront
           </a>
+          <a
+            href={DRIVER_PORTAL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-[#E4E6EF] bg-[#F8F9FC] py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <Truck className="h-3.5 w-3.5 text-[#5B21B6]" />
+            Open Driver Portal
+          </a>
           <button
             type="button"
             onClick={handleSignOut}
@@ -746,6 +755,7 @@ export default function App() {
           )}
           {section === 'deliveries' && (
             <DeliveriesView
+              shop={shop}
               orders={orders}
               onSelectOrder={(order) => setSelectedOrderId(order.id)}
               onRequestDriver={handleRequestDriver}
@@ -782,6 +792,7 @@ export default function App() {
 
       <OrderDetailDialog
         order={selectedOrder}
+        shop={shop}
         currency={shop.currency}
         onClose={() => setSelectedOrderId(null)}
         onAdvanceStatus={handleAdvanceOrder}

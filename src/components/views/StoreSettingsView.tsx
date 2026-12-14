@@ -6,6 +6,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { Switch } from '../ui/switch';
+import { HyperlocalMap } from '../HyperlocalMap';
 import type { CurrencyCode, Shop } from '../../types/database';
 
 interface StoreSettingsViewProps {
@@ -29,6 +30,8 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
   const [deliveryFee, setDeliveryFee] = useState(String(shop.delivery_fee));
   const [isOpen, setIsOpen] = useState(shop.is_open);
   const [autoAccept, setAutoAccept] = useState(shop.auto_accept_orders);
+  const [latitude, setLatitude] = useState<number>(shop.latitude ?? 12.9716);
+  const [longitude, setLongitude] = useState<number>(shop.longitude ?? 77.5946);
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -44,6 +47,8 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
         neighbourhood: neighbourhood.trim(),
         city: city.trim(),
         postal_code: postalCode.trim(),
+        latitude,
+        longitude,
         currency,
         prep_time_minutes: Math.min(120, Math.max(5, Number(prepTime) || 15)),
         delivery_radius_km: Math.max(0.5, Number(radiusKm) || 4),
@@ -155,6 +160,23 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
               min="0.5"
               value={radiusKm}
               onChange={(e) => setRadiusKm(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-2 space-y-2 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>Storefront Pickup Coordinates</Label>
+              <span className="font-mono text-xs text-slate-500 tabular-nums">
+                {latitude.toFixed(4)}, {longitude.toFixed(4)}
+              </span>
+            </div>
+            <HyperlocalMap
+              interactivePick
+              heightClass="h-60"
+              shopPoint={{ lat: latitude, lng: longitude, label: name || 'Store Pickup' }}
+              onPickLocation={(lat, lng) => {
+                setLatitude(lat);
+                setLongitude(lng);
+              }}
             />
           </div>
         </CardContent>

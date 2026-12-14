@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { MapPin, Phone, Truck } from 'lucide-react';
+import { ExternalLink, MapPin, Phone, Truck } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { DeliveryStatusLabel, OrderStatusLabel } from '../StatusText';
+import { HyperlocalMap } from '../HyperlocalMap';
+import { DRIVER_PORTAL_URL } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/utils';
-import type { Order, OrderStatus } from '../../types/database';
+import type { Order, OrderStatus, Shop } from '../../types/database';
 
 interface DeliveriesViewProps {
+  shop?: Shop;
   orders: Order[];
   onSelectOrder: (order: Order) => void;
   onRequestDriver: (orderId: string) => Promise<void>;
@@ -14,6 +17,7 @@ interface DeliveriesViewProps {
 }
 
 export function DeliveriesView({
+  shop,
   orders,
   onSelectOrder,
   onRequestDriver,
@@ -45,16 +49,71 @@ export function DeliveriesView({
     }
   };
 
+  const primaryOrderWithCoords = activeDeliveries.find(
+    (o) =>
+      (o.delivery_lat != null && o.delivery_lng != null) ||
+      (o.driver_lat != null && o.driver_lng != null)
+  );
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-          Deliveries &amp; Dispatch
-        </h1>
-        <p className="text-sm text-slate-500">
-          Real-time handoff coordination with drivers connected through the Cafe 24/7 Driver Portal.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+            Deliveries &amp; Dispatch
+          </h1>
+          <p className="text-sm text-slate-500">
+            Real-time handoff coordination with drivers connected through the Cafe 24/7 Driver Portal.
+          </p>
+        </div>
+        <a
+          href={DRIVER_PORTAL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-[#5B21B6] hover:bg-violet-100 transition-colors self-start sm:self-auto"
+        >
+          <Truck className="h-3.5 w-3.5" />
+          Open Driver Portal
+          <ExternalLink className="h-3 w-3" />
+        </a>
       </div>
+
+      {(primaryOrderWithCoords || (shop?.latitude != null && shop?.longitude != null)) && (
+        <HyperlocalMap
+          heightClass="h-72"
+          shopPoint={
+            primaryOrderWithCoords?.shop_lat != null && primaryOrderWithCoords?.shop_lng != null
+              ? {
+                  lat: primaryOrderWithCoords.shop_lat,
+                  lng: primaryOrderWithCoords.shop_lng,
+                  label: shop?.name || 'Store Pickup',
+                }
+              : shop?.latitude != null && shop?.longitude != null
+              ? { lat: shop.latitude, lng: shop.longitude, label: shop.name }
+              : null
+          }
+          driverPoint={
+            primaryOrderWithCoords?.driver_lat != null && primaryOrderWithCoords?.driver_lng != null
+              ? {
+                  lat: primaryOrderWithCoords.driver_lat,
+                  lng: primaryOrderWithCoords.driver_lng,
+                  label: primaryOrderWithCoords.delivery?.driver_name || 'Assigned Driver',
+                }
+              : null
+          }
+          customerPoint={
+            primaryOrderWithCoords?.delivery_lat != null && primaryOrderWithCoords?.delivery_lng != null
+              ? {
+                  lat: primaryOrderWithCoords.delivery_lat,
+                  lng: primaryOrderWithCoords.delivery_lng,
+                  label: primaryOrderWithCoords.customer_name,
+                }
+              : null
+          }
+          etaMins={primaryOrderWithCoords?.delivery?.eta_minutes ?? null}
+          trackingActive={Boolean(primaryOrderWithCoords?.driver_lat && primaryOrderWithCoords?.driver_lng)}
+        />
+      )}
 
       {activeDeliveries.length === 0 ? (
         <Card>
