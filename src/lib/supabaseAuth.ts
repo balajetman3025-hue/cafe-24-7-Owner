@@ -85,6 +85,35 @@ export async function verifyOwnerEmailOtp(email: string, token: string): Promise
   return accessToken;
 }
 
+export async function resetOwnerPassword(email: string): Promise<void> {
+  const { error } = await supabaseAuth.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+    redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined,
+  });
+  if (error) {
+    throw error;
+  }
+}
+
+export async function updateOwnerSupabaseMetadata(patch: {
+  full_name?: string;
+  phone?: string;
+  avatar_url?: string | null;
+}): Promise<void> {
+  try {
+    const { data } = await supabaseAuth.auth.getSession();
+    if (!data.session) return;
+    await supabaseAuth.auth.updateUser({
+      data: {
+        ...(patch.full_name !== undefined ? { full_name: patch.full_name, name: patch.full_name } : {}),
+        ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+        ...(patch.avatar_url !== undefined ? { avatar_url: patch.avatar_url } : {}),
+      },
+    });
+  } catch {
+    // Non-blocking metadata sync
+  }
+}
+
 export async function signOutOwnerSupabase(): Promise<void> {
   try {
     await supabaseAuth.auth.signOut();

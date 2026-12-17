@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save, UserCheck } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
@@ -7,14 +7,21 @@ import { Label } from '../ui/label';
 import { Textarea } from '../ui/textarea';
 import { Switch } from '../ui/switch';
 import { HyperlocalMap } from '../HyperlocalMap';
-import type { CurrencyCode, Shop } from '../../types/database';
+import type { CurrencyCode, Profile, Shop } from '../../types/database';
 
 interface StoreSettingsViewProps {
   shop: Shop;
+  profile?: Profile;
   onSaveSettings: (patch: Partial<Shop>) => Promise<void>;
+  onSaveProfile?: (patch: { full_name: string; phone: string; avatar_url?: string | null }) => Promise<void>;
 }
 
-export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewProps) {
+export function StoreSettingsView({ shop, profile, onSaveSettings, onSaveProfile }: StoreSettingsViewProps) {
+  const [ownerFullName, setOwnerFullName] = useState(profile?.full_name ?? '');
+  const [ownerPhone, setOwnerPhone] = useState(profile?.phone ?? '');
+  const [ownerAvatarUrl, setOwnerAvatarUrl] = useState(profile?.avatar_url ?? '');
+  const [savingProfile, setSavingProfile] = useState(false);
+
   const [name, setName] = useState(shop.name);
   const [category, setCategory] = useState(shop.category);
   const [description, setDescription] = useState(shop.description ?? '');
@@ -33,6 +40,20 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
   const [latitude, setLatitude] = useState<number>(shop.latitude ?? 12.9716);
   const [longitude, setLongitude] = useState<number>(shop.longitude ?? 77.5946);
   const [saving, setSaving] = useState(false);
+
+  const handleSaveOwnerAccount = async () => {
+    if (!onSaveProfile || !ownerFullName.trim() || !ownerPhone.trim()) return;
+    setSavingProfile(true);
+    try {
+      await onSaveProfile({
+        full_name: ownerFullName.trim(),
+        phone: ownerPhone.trim(),
+        avatar_url: ownerAvatarUrl.trim() || null,
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +99,63 @@ export function StoreSettingsView({ shop, onSaveSettings }: StoreSettingsViewPro
           {saving ? 'Saving...' : 'Save Storefront'}
         </Button>
       </div>
+
+      {/* Owner Account Profile */}
+      {profile && (
+        <Card>
+          <CardHeader className="border-b border-[#E4E6EF] flex flex-row items-center justify-between gap-4">
+            <div>
+              <CardTitle>Owner Account Profile</CardTitle>
+              <CardDescription>
+                Your personal owner account details, saved across sessions and synced to Supabase &amp; backend.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={savingProfile || !ownerFullName.trim() || !ownerPhone.trim()}
+              onClick={() => void handleSaveOwnerAccount()}
+            >
+              <UserCheck className="h-4 w-4" />
+              {savingProfile ? 'Saving...' : 'Save Owner Data'}
+            </Button>
+          </CardHeader>
+          <CardContent className="pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="owner-name">Owner Full Name</Label>
+              <Input
+                id="owner-name"
+                value={ownerFullName}
+                onChange={(e) => setOwnerFullName(e.target.value)}
+                placeholder="Your full name"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="owner-email">Account Email</Label>
+              <Input id="owner-email" value={profile.email} disabled className="bg-slate-50 text-slate-600" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="owner-phone">Mobile Number</Label>
+              <Input
+                id="owner-phone"
+                value={ownerPhone}
+                onChange={(e) => setOwnerPhone(e.target.value)}
+                placeholder="+91 98450 11223"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="owner-avatar">Profile Photo URL (Optional)</Label>
+              <Input
+                id="owner-avatar"
+                value={ownerAvatarUrl}
+                onChange={(e) => setOwnerAvatarUrl(e.target.value)}
+                placeholder="https://..."
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Storefront Identity */}
       <Card>

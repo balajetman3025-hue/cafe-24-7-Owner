@@ -49,6 +49,7 @@ import {
   signOutOwner,
   subscribeToShopRealtime,
   updateOrderStatusInSupabase,
+  updateOwnerAccountProfile,
   updateShopSettings,
   upsertProductInSupabase,
 } from './lib/supabase';
@@ -211,6 +212,26 @@ export default function App() {
       setShop((prev) => (prev ? { ...prev, ...patch, updated_at: new Date().toISOString() } : prev));
     }
     showToast('Storefront settings saved');
+  };
+
+  const handleSaveOwnerProfile = async (patch: {
+    full_name: string;
+    phone: string;
+    avatar_url?: string | null;
+  }) => {
+    if (isSupabaseConfigured && authUserId) {
+      const updated = await updateOwnerAccountProfile(patch);
+      setProfile(updated);
+    } else {
+      setProfile((prev) => ({
+        ...prev,
+        full_name: patch.full_name,
+        phone: patch.phone,
+        avatar_url: patch.avatar_url ?? prev.avatar_url,
+        updated_at: new Date().toISOString(),
+      }));
+    }
+    showToast('Owner account data saved');
   };
 
   const handleSaveProduct = async (
@@ -442,6 +463,9 @@ export default function App() {
     setOrders([]);
     setPayouts([]);
     setPreviewMode(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', '/login');
+    }
   };
 
   // Loading state
@@ -468,6 +492,9 @@ export default function App() {
         onAuthenticated={(uid) => {
           setErrorBanner(null);
           setAuthUserId(uid);
+          if (typeof window !== 'undefined' && (window.location.pathname === '/login' || window.location.pathname === '/register')) {
+            window.history.replaceState({}, '', '/');
+          }
           loadWorkspace(uid);
         }}
         onCreateShop={async (payload) => {
@@ -530,7 +557,12 @@ export default function App() {
 
         {/* Owner Profile Footer */}
         <div className="p-4 border-t border-[#E4E6EF] space-y-3">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSection('settings')}
+            className="w-full flex items-center gap-3 text-left rounded-lg p-1.5 -m-1.5 hover:bg-slate-50 transition-colors cursor-pointer"
+            title="Edit Owner Account & Store Settings"
+          >
             <img
               src={profile.avatar_url || '/src/assets/images/owner_avatar_1796551913593.jpg'}
               alt={profile.full_name}
@@ -541,7 +573,7 @@ export default function App() {
               <p className="text-sm font-semibold text-slate-900 truncate">{profile.full_name}</p>
               <p className="text-xs text-slate-500 truncate">{shop.name}</p>
             </div>
-          </div>
+          </button>
           <a
             href={CUSTOMER_PORTAL_URL}
             target="_blank"
@@ -764,7 +796,12 @@ export default function App() {
           )}
           {section === 'payouts' && <PayoutsView payouts={payouts} currency={shop.currency} />}
           {section === 'settings' && (
-            <StoreSettingsView shop={shop} onSaveSettings={handleSaveShopSettings} />
+            <StoreSettingsView
+              shop={shop}
+              profile={profile}
+              onSaveSettings={handleSaveShopSettings}
+              onSaveProfile={handleSaveOwnerProfile}
+            />
           )}
           {section === 'architecture' && <ArchitectureView />}
         </main>

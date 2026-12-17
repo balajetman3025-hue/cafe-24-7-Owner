@@ -7,10 +7,16 @@ import { Label } from './ui/label';
 import { API_BASE_URL } from '../lib/api';
 import {
   exchangeOwnerSupabaseToken,
+  getSavedOwnerEmail,
   signInOwnerWithPassword,
   signUpOwnerWithPassword,
 } from '../lib/supabase';
-import { requestOwnerEmailOtp, signInOwnerWithGoogle, verifyOwnerEmailOtp } from '../lib/supabaseAuth';
+import {
+  requestOwnerEmailOtp,
+  resetOwnerPassword,
+  signInOwnerWithGoogle,
+  verifyOwnerEmailOtp,
+} from '../lib/supabaseAuth';
 import type { CurrencyCode, Shop } from '../types/database';
 
 function GoogleIcon() {
@@ -57,8 +63,13 @@ export function AuthGate({
   onCreateShop,
   onSignOut,
 }: AuthGateProps) {
-  const [mode, setMode] = useState<'signin' | 'email_otp' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<'signin' | 'email_otp' | 'signup' | 'forgot'>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/register') {
+      return 'signup';
+    }
+    return 'signin';
+  });
+  const [email, setEmail] = useState(() => getSavedOwnerEmail());
   const [password, setPassword] = useState('');
   const [emailOtp, setEmailOtp] = useState('');
   const [emailOtpSent, setEmailOtpSent] = useState(false);
@@ -67,6 +78,18 @@ export function AuthGate({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const switchMode = (nextMode: 'signin' | 'email_otp' | 'signup' | 'forgot') => {
+    setMode(nextMode);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (typeof window !== 'undefined') {
+      const targetPath = nextMode === 'signup' ? '/register' : '/login';
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState({}, '', targetPath);
+      }
+    }
+  };
 
   // Onboarding shop state
   const [shopName, setShopName] = useState('');
@@ -130,6 +153,11 @@ export function AuthGate({
     setInfoMsg(null);
     setSubmitting(true);
     try {
+      if (mode === 'forgot') {
+        await resetOwnerPassword(email);
+        setInfoMsg(`Password reset instructions sent to ${email.trim()}.`);
+        return;
+      }
       if (mode === 'signin') {
         const profile = await signInOwnerWithPassword(email, password);
         onAuthenticated(profile.id);
@@ -345,24 +373,16 @@ export function AuthGate({
                 <div className="inline-flex rounded-lg border border-[#E4E6EF] bg-[#F3F4F8] p-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('signin');
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
+                    onClick={() => switchMode('signin')}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      mode === 'signin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                      mode === 'signin' || mode === 'forgot' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
                   >
                     Password
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('email_otp');
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
+                    onClick={() => switchMode('email_otp')}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       mode === 'email_otp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
@@ -371,11 +391,7 @@ export function AuthGate({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('signup');
-                      setErrorMsg(null);
-                      setInfoMsg(null);
-                    }}
+                    onClick={() => switchMode('signup')}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       mode === 'signup' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
@@ -389,6 +405,8 @@ export function AuthGate({
                 <h2 className="font-display text-xl font-bold text-slate-900">
                   {mode === 'signin'
                     ? 'Sign in to Owner Portal'
+                    : mode === 'forgot'
+                    ? 'Reset Owner Password'
                     : mode === 'email_otp'
                     ? 'Email Verification Sign-In'
                     : 'Register your Shop Owner account'}
@@ -519,38 +537,63 @@ export function AuthGate({
                         type="email"
                         required
                         className="pl-10"
-                        placeholder="shop@zaplocal.demo"
+                        placeholder="owner@cafe247.app"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="auth-password">Password</Label>
-                    <div className="relative">
-                      <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
-                      <Input
-                        id="auth-password"
-                        type="password"
-                        required
-                        minLength={6}
-                        className="pl-10"
-                        placeholder="••••••••"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
+                  {mode !== 'forgot' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="auth-password">Password</Label>
+                        {mode === 'signin' && (
+                          <button
+                            type="button"
+                            onClick={() => switchMode('forgot')}
+                            className="text-xs font-medium text-[#5B21B6] hover:underline cursor-pointer"
+                          >
+                            Forgot password?
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-3" />
+                        <Input
+                          id="auth-password"
+                          type="password"
+                          required
+                          minLength={6}
+                          className="pl-10"
+                          placeholder="••••••••"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <Button type="submit" className="w-full" disabled={submitting}>
                     {submitting
                       ? 'Authenticating...'
+                      : mode === 'forgot'
+                      ? 'Send Password Reset Link'
                       : mode === 'signin'
                       ? 'Sign In to Owner Portal'
                       : 'Create Owner Account'}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
+
+                  {mode === 'forgot' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signin')}
+                      className="w-full text-center text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      Back to Sign In
+                    </button>
+                  )}
                 </form>
               )}
             </div>

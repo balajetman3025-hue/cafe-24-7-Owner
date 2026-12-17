@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { API_BASE_URL, apiRequest, getOwnerToken, setOwnerToken } from './api';
-import { signOutOwnerSupabase, supabaseAuth } from './supabaseAuth';
+import { signOutOwnerSupabase, supabaseAuth, updateOwnerSupabaseMetadata } from './supabaseAuth';
 import type { Category, Delivery, DeliveryStatus, Order, OrderStatus, Payout, Product, Profile, Shop } from '../types/database';
 
 export const isSupabaseConfigured = true;
@@ -383,16 +383,94 @@ export async function getOwnerSession(): Promise<{ userId: string | null; profil
   }
 }
 
-export async function signInOwnerWithPassword(email: string, password: string): Promise<Profile> {
-  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ identifier: email, password }),
-  });
-  if (res.user.role !== 'shop_owner') {
-    throw new Error('This account is not a Shop Owner account. Please use an Owner account.');
+const OWNER_SAVED_DATA_PREFIX = 'cafe247_owner_saved_data_v1:';
+const OWNER_LAST_EMAIL_KEY = 'cafe247_owner_last_email';
+
+interface SavedOwnerSnapshot {
+  profile?: Profile;
+  shop?: Shop | null;
+  categories?: Category[];
+  products?: Product[];
+  savedAt: string;
+}
+
+export function getSavedOwnerEmail(): string {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(OWNER_LAST_EMAIL_KEY) || '' : '';
+  } catch {
+    return '';
   }
-  setOwnerToken(res.token);
-  return mapProfile(res.user);
+}
+
+export function setSavedOwnerEmail(email: string): void {
+  try {
+    if (typeof window !== 'undefined' && email.trim()) {
+      window.localStorage.setItem(OWNER_LAST_EMAIL_KEY, email.trim().toLowerCase());
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readOwnerSnapshot(email: string): SavedOwnerSnapshot | null {
+  try {
+    if (typeof window === 'undefined' || !email) return null;
+    const raw = window.localStorage.getItem(`${OWNER_SAVED_DATA_PREFIX}${email.trim().toLowerCase()}`);
+    return raw ? (JSON.parse(raw) as SavedOwnerSnapshot) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveOwnerSnapshot(email: string, patch: Partial<SavedOwnerSnapshot>): void {
+  try {
+    if (typeof window === 'undefined' || !email) return;
+    const key = `${OWNER_SAVED_DATA_PREFIX}${email.trim().toLowerCase()}`;
+    const prev = readOwnerSnapshot(email) || { savedAt: new Date().toISOString() };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        ...prev,
+        ...patch,
+        savedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function signInOwnerWithPassword(email: string, password: string): Promise<Profile> {
+  const normalizedEmail = email.trim().toLowerCase();
+  setSavedOwnerEmail(normalizedEmail);
+
+  try {
+    const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: normalizedEmail, password }),
+    });
+    if (res.user.role !== 'shop_owner') {
+      throw new Error('This account is not a Shop Owner account. Please use an Owner account.');
+    }
+    setOwnerToken(res.token);
+    const profile = mapProfile(res.user);
+    saveOwnerSnapshot(profile.email, { profile });
+    return profile;
+  } catch (backendErr) {
+    // Fallback to Supabase Auth (and auto-sync user back into backend if SQLite reset)
+    const { data, error } = await supabaseAuth.auth.signInWithPassword({
+      email: normalizedEmail,
+      password,
+    });
+    if (error || !data.session?.access_token) {
+      throw backendErr instanceof Error
+        ? backendErr
+        : new Error(error?.message || 'Invalid email or password.');
+    }
+    const profile = await exchangeOwnerSupabaseToken(data.session.access_token);
+    saveOwnerSnapshot(profile.email, { profile });
+    return profile;
+  }
 }
 
 export async function signUpOwnerWithPassword(params: {
@@ -401,18 +479,81 @@ export async function signUpOwnerWithPassword(params: {
   phone: string;
   password: string;
 }): Promise<Profile> {
-  const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({
-      name: params.name,
-      email: params.email,
-      phone: params.phone,
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const cleanName = params.name.trim();
+  const cleanPhone = params.phone.trim();
+  setSavedOwnerEmail(normalizedEmail);
+
+  // Persist user identity in Supabase Auth alongside backend account creation
+  let supabaseSessionToken: string | null = null;
+  try {
+    const { data } = await supabaseAuth.auth.signUp({
+      email: normalizedEmail,
       password: params.password,
-      role: 'shop_owner',
+      options: {
+        data: {
+          role: 'shop_owner',
+          full_name: cleanName,
+          name: cleanName,
+          phone: cleanPhone,
+        },
+      },
+    });
+    supabaseSessionToken = data.session?.access_token ?? null;
+  } catch {
+    // Continue with backend registration even if Supabase rate-limits signup
+  }
+
+  try {
+    const res = await apiRequest<{ token: string; user: BackendUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: cleanName,
+        email: normalizedEmail,
+        phone: cleanPhone,
+        password: params.password,
+        role: 'shop_owner',
+      }),
+    });
+    setOwnerToken(res.token);
+    const profile = mapProfile(res.user);
+    saveOwnerSnapshot(profile.email, { profile });
+    return profile;
+  } catch (err) {
+    if (supabaseSessionToken) {
+      const profile = await exchangeOwnerSupabaseToken(supabaseSessionToken);
+      const updated = await updateOwnerAccountProfile({
+        full_name: cleanName,
+        phone: cleanPhone,
+      }).catch(() => profile);
+      saveOwnerSnapshot(updated.email, { profile: updated });
+      return updated;
+    }
+    throw err;
+  }
+}
+
+export async function updateOwnerAccountProfile(patch: {
+  full_name: string;
+  phone: string;
+  avatar_url?: string | null;
+}): Promise<Profile> {
+  const res = await apiRequest<{ user: BackendUser }>('/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      name: patch.full_name.trim(),
+      phone: patch.phone.trim(),
+      ...(patch.avatar_url !== undefined ? { avatar_url: patch.avatar_url || '' } : {}),
     }),
   });
-  setOwnerToken(res.token);
-  return mapProfile(res.user);
+  const profile = mapProfile(res.user);
+  await updateOwnerSupabaseMetadata({
+    full_name: profile.full_name,
+    phone: profile.phone || '',
+    avatar_url: profile.avatar_url,
+  });
+  saveOwnerSnapshot(profile.email, { profile });
+  return profile;
 }
 
 export async function demoLoginOwner(persona: 'shop_ananya' | 'shop_kabir'): Promise<Profile> {
@@ -436,9 +577,58 @@ export async function signOutOwner(): Promise<void> {
 
 export async function fetchOwnerWorkspace(_userId: string): Promise<OwnerWorkspacePayload> {
   const meRes = await apiRequest<{ user: BackendUser; shop: BackendShop | null }>('/auth/me');
-  const profile = mapProfile(meRes.user);
+  let profile = mapProfile(meRes.user);
+  const snapshot = readOwnerSnapshot(profile.email);
 
-  if (!meRes.shop) {
+  // If saved snapshot has a custom name/phone/avatar and backend reset to default, restore user profile
+  if (
+    snapshot?.profile &&
+    (snapshot.profile.full_name !== profile.full_name ||
+      (snapshot.profile.phone && !profile.phone) ||
+      (snapshot.profile.avatar_url && !profile.avatar_url))
+  ) {
+    try {
+      profile = await updateOwnerAccountProfile({
+        full_name: snapshot.profile.full_name,
+        phone: snapshot.profile.phone || profile.phone || '+91 90000 00000',
+        avatar_url: snapshot.profile.avatar_url,
+      });
+    } catch {
+      // keep backend profile if update fails
+    }
+  }
+
+  let backendShop = meRes.shop;
+  if (!backendShop && snapshot?.shop) {
+    try {
+      const restored = await createOwnerShop(profile.id, {
+        name: snapshot.shop.name,
+        category: snapshot.shop.category,
+        address_line: snapshot.shop.address_line,
+        neighbourhood: snapshot.shop.neighbourhood,
+        city: snapshot.shop.city,
+        postal_code: snapshot.shop.postal_code,
+        phone: snapshot.shop.phone,
+        currency: snapshot.shop.currency,
+      });
+      backendShop = (await apiRequest<{ shop: BackendShop | null }>('/shop/me')).shop;
+      if (!backendShop) {
+        return {
+          profile,
+          shop: restored,
+          categories: snapshot.categories || [],
+          products: snapshot.products || [],
+          orders: [],
+          payouts: [],
+        };
+      }
+    } catch {
+      // fall through to onboarding
+    }
+  }
+
+  if (!backendShop) {
+    saveOwnerSnapshot(profile.email, { profile, shop: null });
     return {
       profile,
       shop: null,
@@ -449,7 +639,7 @@ export async function fetchOwnerWorkspace(_userId: string): Promise<OwnerWorkspa
     };
   }
 
-  const shop = mapShop(meRes.shop);
+  const shop = mapShop(backendShop);
   const [catRes, prodRes, ordRes] = await Promise.all([
     apiRequest<{ categories: BackendCategory[] }>('/shop/categories'),
     apiRequest<{ products: BackendProduct[] }>('/shop/products'),
@@ -460,6 +650,13 @@ export async function fetchOwnerWorkspace(_userId: string): Promise<OwnerWorkspa
   const catLookup = new Map(categories.map((c) => [c.id, c.name]));
   const products = (prodRes.products || []).map((p) => mapProduct(p, catLookup));
   const orders = (ordRes.orders || []).map(mapOrder);
+
+  saveOwnerSnapshot(profile.email, {
+    profile,
+    shop,
+    categories,
+    products,
+  });
 
   const deliveredOrders = orders.filter((o) => o.status === 'delivered');
   const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status));
