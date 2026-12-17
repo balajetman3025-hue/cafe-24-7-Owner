@@ -323,6 +323,158 @@ export interface OwnerWorkspacePayload {
   payouts: Payout[];
 }
 
+async function resolveSupabaseOwnerIdentity(): Promise<{
+  authUid: string;
+  appUserId: string;
+  email: string;
+} | null> {
+  if (!supabaseAuth) return null;
+  try {
+    const { data } = await supabaseAuth.auth.getUser();
+    const authUser = data.user;
+    if (!authUser?.id) return null;
+
+    const { data: existing } = await supabaseAuth
+      .from('users')
+      .select('id')
+      .eq('auth_uid', authUser.id)
+      .maybeSingle();
+
+    return {
+      authUid: authUser.id,
+      appUserId: (existing?.id as string | undefined) || `usr_${authUser.id.replace(/-/g, '')}`,
+      email: (authUser.email || '').trim().toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function syncOwnerProfileToSupabase(profile: Profile): Promise<void> {
+  if (!supabaseAuth) return;
+  try {
+    const identity = await resolveSupabaseOwnerIdentity();
+    if (!identity) return;
+
+    const cleanPhone = (profile.phone || '').trim() || null;
+    const basePayload = {
+      name: profile.full_name || 'Shop Owner',
+      role: 'shop_owner' as const,
+      avatar_url: profile.avatar_url || '',
+    };
+
+    const { data: updated, error } = await supabaseAuth
+      .from('users')
+      .update({ ...basePayload, ...(cleanPhone ? { phone: cleanPhone } : {}) })
+      .eq('auth_uid', identity.authUid)
+      .select('id')
+      .maybeSingle();
+
+    if (error && cleanPhone) {
+      // Retry without phone in case phone belongs to another row
+      await supabaseAuth.from('users').update(basePayload).eq('auth_uid', identity.authUid);
+    }
+
+    if (!updated) {
+      await supabaseAuth.from('users').upsert(
+        {
+          id: identity.appUserId,
+          auth_uid: identity.authUid,
+          email: (profile.email || identity.email || `${identity.authUid}@users.local`).toLowerCase(),
+          phone: cleanPhone,
+          password_hash: 'supabase_auth',
+          created_at: profile.created_at || new Date().toISOString(),
+          ...basePayload,
+        },
+        { onConflict: 'id' }
+      );
+    }
+  } catch {
+    // Non-blocking mirror: keep Render API response primary
+  }
+}
+
+async function syncOwnerShopToSupabase(shop: Shop, ownerName?: string, ownerEmail?: string): Promise<void> {
+  if (!supabaseAuth) return;
+  try {
+    const identity = await resolveSupabaseOwnerIdentity();
+    if (!identity) return;
+
+    const address = [shop.address_line, shop.neighbourhood, shop.city, shop.postal_code]
+      .filter(Boolean)
+      .join(', ');
+
+    await supabaseAuth.from('shops').upsert(
+      {
+        id: shop.id,
+        owner_id: identity.appUserId,
+        name: shop.name,
+        owner_name: ownerName || shop.name || 'Owner',
+        phone: shop.phone || '',
+        email: ownerEmail || identity.email || '',
+        address: address || shop.address_line || '',
+        lat: shop.latitude ?? 12.9716,
+        lng: shop.longitude ?? 77.5946,
+        delivery_radius_km: shop.delivery_radius_km ?? 5,
+        image_url: shop.logo_url || shop.banner_url || '',
+        opening_hours: '09:00',
+        closing_hours: '22:00',
+        is_open: shop.is_open ? 1 : 0,
+        category: shop.category || 'Cafe & Snacks',
+        rating: shop.rating || 4.8,
+        eta_mins: shop.prep_time_minutes || 20,
+        created_at: shop.created_at || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // Non-blocking mirror
+  }
+}
+
+async function syncOwnerProductToSupabase(product: Product): Promise<void> {
+  if (!supabaseAuth) return;
+  try {
+    const identity = await resolveSupabaseOwnerIdentity();
+    if (!identity) return;
+
+    let categoryId = product.category_id || '';
+    if (categoryId) {
+      const { data: catMatch } = await supabaseAuth
+        .from('categories')
+        .select('id')
+        .eq('id', categoryId)
+        .maybeSingle();
+      if (!catMatch?.id) categoryId = '';
+    }
+    if (!categoryId) {
+      const { data: firstCat } = await supabaseAuth.from('categories').select('id').limit(1).maybeSingle();
+      categoryId = (firstCat?.id as string | undefined) || 'cat_grocery';
+    }
+
+    await supabaseAuth.from('products').upsert(
+      {
+        id: product.id,
+        shop_id: product.shop_id,
+        category_id: categoryId,
+        name: product.name,
+        description: product.description || product.name,
+        selling_price: product.price,
+        original_price: product.compare_at_price ?? product.price,
+        stock_qty: product.stock_quantity,
+        is_available: product.is_available ? 1 : 0,
+        variants_json: JSON.stringify([product.unit || 'Standard Pack']),
+        images_json: JSON.stringify(product.image_url ? [product.image_url] : []),
+        sales_count: 0,
+        created_at: product.created_at || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // Non-blocking mirror
+  }
+}
+
 let inFlightTokenExchange: { accessToken: string; promise: Promise<Profile> } | null = null;
 
 export async function exchangeOwnerSupabaseToken(accessToken: string): Promise<Profile> {
@@ -333,9 +485,11 @@ export async function exchangeOwnerSupabaseToken(accessToken: string): Promise<P
     method: 'POST',
     body: JSON.stringify({ access_token: accessToken, role: 'shop_owner' }),
   })
-    .then((res) => {
+    .then(async (res) => {
       setOwnerToken(res.token);
-      return mapProfile(res.user);
+      const profile = mapProfile(res.user);
+      await syncOwnerProfileToSupabase(profile);
+      return profile;
     })
     .finally(() => {
       if (inFlightTokenExchange?.accessToken === accessToken) {
@@ -552,6 +706,7 @@ export async function updateOwnerAccountProfile(patch: {
     phone: profile.phone || '',
     avatar_url: profile.avatar_url,
   });
+  await syncOwnerProfileToSupabase(profile);
   saveOwnerSnapshot(profile.email, { profile });
   return profile;
 }
@@ -730,7 +885,9 @@ export async function createOwnerShop(
       phone: payload.phone || '',
     }),
   });
-  return mapShop(res.shop);
+  const shop = mapShop(res.shop);
+  await syncOwnerShopToSupabase(shop, res.shop.owner_name, res.shop.email);
+  return shop;
 }
 
 export async function updateShopSettings(_shopId: string, patch: Partial<Shop>): Promise<Shop> {
@@ -750,7 +907,9 @@ export async function updateShopSettings(_shopId: string, patch: Partial<Shop>):
     method: 'PUT',
     body: JSON.stringify(body),
   });
-  return mapShop(res.shop);
+  const shop = mapShop(res.shop);
+  await syncOwnerShopToSupabase(shop, res.shop.owner_name, res.shop.email);
+  return shop;
 }
 
 export async function upsertProductInSupabase(
@@ -783,7 +942,9 @@ export async function upsertProductInSupabase(
   if (product.category_id && product.category_name) {
     catLookup.set(product.category_id, product.category_name);
   }
-  return mapProduct(res.product, catLookup);
+  const savedProduct = mapProduct(res.product, catLookup);
+  await syncOwnerProductToSupabase(savedProduct);
+  return savedProduct;
 }
 
 export async function createCategoryInSupabase(
@@ -804,6 +965,13 @@ export async function deleteCategoryInSupabase(_shopId: string, categoryId: stri
 
 export async function deleteProductInSupabase(_shopId: string, productId: string): Promise<void> {
   await apiRequest(`/shop/products/${productId}`, { method: 'DELETE' });
+  if (supabaseAuth) {
+    try {
+      await supabaseAuth.from('products').delete().eq('id', productId);
+    } catch {
+      // Non-blocking mirror
+    }
+  }
 }
 
 export async function updateOrderStatusInSupabase(
